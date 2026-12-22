@@ -88,6 +88,8 @@ At the top of `wingman_driver.py`:
 
 ## Extended version: `wingman_driver_plus.py` (experimental)
 
+*Eine deutsche Beschreibung steht im nächsten Abschnitt.*
+
 Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), spring and damper effects from games. Effects with a fixed duration also end on their own.
 
 > Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Not yet confirmed: triangle and sawtooth.
@@ -96,9 +98,75 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.
 3. Run `py wingman_driver_plus.py` before starting the game.
 
-Strengths are set at the top of the file: `VIBRATION_STRENGTH`, `SPRING_STRENGTH`, `DAMPER_STRENGTH` (0.0-1.0). Friction, inertia, ramp and game-defined envelopes are not supported.
+Friction, inertia, ramp and game-defined envelopes are not supported.
+
+### Settings of the extended version
+
+At the top of `wingman_driver_plus.py`. Save the file and restart the driver after a change.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `VJOY_DEVICE` | `1` | vJoy device number to feed |
+| `PEDAL_MODE` | `"separate"` | `"separate"` = accelerator on Y, brake on Z; `"combined"` = both on Y |
+| `CENTRING_STRENGTH` | `30` | wheel's own centring spring, always on, 0-127 (0 = off). Higher = firmer centre |
+| `BASE_DAMPER` | `35` | constant damping, 0-100 (0 = off). Higher = less swinging around the centre, but heavier steering |
+| `SPRING_STRENGTH` | `0.5` | strength of spring effects from the game, 0.0-1.0 |
+| `DAMPER_STRENGTH` | `0.5` | strength of damper effects from the game, 0.0-1.0 |
+| `VIBRATION_STRENGTH` | `0.5` | strength of vibration effects from the game, 0.0-1.0 |
+| `VIBRATION_MIN_LEVEL` | `20` | weakest vibration sent to the wheel, 0-127 |
+| `FFB_MIN_LEVEL` | `35` | weakest constant push; game forces are scaled from here up to 127 |
+| `FFB_DEADBAND` | `0.02` | constant forces below this share are ignored (`0.02` = 2%) |
+| `INVERT_FFB` | `False` | set `True` if constant forces push the wrong way (does not affect the spring) |
+| `RESPECT_DURATION` | `True` | end effects after the duration set by the game |
+| `VIBRATION_CHANGE` | `"play"` | how a running vibration is restarted after a change: `"play"`, `"stop"` or `"upload"` |
+| `LOG_FFB_EVENTS` | `100` | game FFB events per kind written to `wingman_ffb_log.txt` (0 = none) |
+| `DEBUG_FFB` | `False` | print every command sent to the wheel |
+
+**Tuning** - change one thing at a time:
+
+- **Centre too soft:** use a firmer setting in the game, then raise `CENTRING_STRENGTH` (50-70).
+- **Wheel swings from side to side on straights:** raise `BASE_DAMPER` (50, then 70), then `FFB_DEADBAND` to `0.05`, then lower the force feedback strength in the game.
+- **Steering too heavy:** lower `BASE_DAMPER` or `CENTRING_STRENGTH`.
+- **Vibration too weak or too strong:** change `VIBRATION_STRENGTH`.
 
 The packet formats of the new effects follow the Linux kernel's `iforce` driver (`iforce-ff.c`, Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
+
+## Deutsch: Erweiterte Version `wingman_driver_plus.py` (experimentell)
+
+Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und Sägezahn sind am echten Lenkrad noch nicht bestätigt. Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
+
+1. `wingman_driver.py` beenden und den geführten Test starten: `py wingman_driver_plus.py test` (Auswahl zum Beispiel mit `test 4 9-13`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
+2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen.
+3. `py wingman_driver_plus.py` vor dem Spiel starten.
+
+### Einstellungen
+
+Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei speichern und den Treiber neu starten.
+
+| Einstellung | Standard | Bedeutung |
+|---|---|---|
+| `VJOY_DEVICE` | `1` | Nummer des vJoy-Geräts |
+| `PEDAL_MODE` | `"separate"` | `"separate"` = Gas auf Y, Bremse auf Z; `"combined"` = beide auf Y |
+| `CENTRING_STRENGTH` | `30` | eigene Zentrierfeder des Lenkrads, immer aktiv, 0-127 (0 = aus). Höher = festere Mitte |
+| `BASE_DAMPER` | `35` | ständige Grunddämpfung, 0-100 (0 = aus). Höher = weniger Pendeln um die Mitte, aber zähere Lenkung |
+| `SPRING_STRENGTH` | `0.5` | Stärke der Federeffekte aus dem Spiel, 0.0-1.0 |
+| `DAMPER_STRENGTH` | `0.5` | Stärke der Dämpfereffekte aus dem Spiel, 0.0-1.0 |
+| `VIBRATION_STRENGTH` | `0.5` | Stärke der Vibrationen aus dem Spiel, 0.0-1.0 |
+| `VIBRATION_MIN_LEVEL` | `20` | schwächste Vibration, die ans Lenkrad geht, 0-127 |
+| `FFB_MIN_LEVEL` | `35` | schwächster konstanter Druck; Kräfte aus dem Spiel werden von hier bis 127 skaliert |
+| `FFB_DEADBAND` | `0.02` | konstante Kräfte unter diesem Anteil werden ignoriert (`0.02` = 2 %) |
+| `INVERT_FFB` | `False` | auf `True` setzen, wenn konstante Kräfte in die falsche Richtung drücken (gilt nicht für die Feder) |
+| `RESPECT_DURATION` | `True` | Effekte nach der vom Spiel gesetzten Dauer beenden |
+| `VIBRATION_CHANGE` | `"play"` | Art des Neustarts, wenn sich eine laufende Vibration ändert: `"play"`, `"stop"` oder `"upload"` |
+| `LOG_FFB_EVENTS` | `100` | FFB-Ereignisse je Art, die in `wingman_ffb_log.txt` landen (0 = keine) |
+| `DEBUG_FFB` | `False` | jeden Befehl ans Lenkrad anzeigen |
+
+**Feinabstimmung** - immer nur eine Sache auf einmal ändern:
+
+- **Mitte zu weich:** im Spiel eine festere Einstellung wählen, dann `CENTRING_STRENGTH` erhöhen (50-70).
+- **Lenkrad pendelt auf der Geraden:** `BASE_DAMPER` erhöhen (50, dann 70), danach `FFB_DEADBAND` auf `0.05`, danach die Force-Feedback-Stärke im Spiel senken.
+- **Lenkung zu schwer:** `BASE_DAMPER` oder `CENTRING_STRENGTH` senken.
+- **Vibration zu schwach oder zu stark:** `VIBRATION_STRENGTH` ändern.
 
 ## Troubleshooting
 

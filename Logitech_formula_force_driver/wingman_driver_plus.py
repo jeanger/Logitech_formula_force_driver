@@ -62,6 +62,7 @@ DEBUG_FFB = False           # print every force command sent to the wheel
 VIBRATION_STRENGTH = 0.5
 SPRING_STRENGTH = 0.5
 DAMPER_STRENGTH = 0.5
+BASE_DAMPER = 35            # staendige Grunddaempfung gegen Pendeln um die Mitte, 0 (aus) bis 100
 VIBRATION_MIN_LEVEL = 20    # schwaechste Vibration, die gesendet wird (0..127)
 VIBRATION_CHANGE = "play"   # Neustart nach Aenderung: "play", "stop" oder "upload" (Tests 9, 10, 11)
 RESPECT_DURATION = True     # Effekte nach ihrer vom Spiel gesetzten Dauer beenden
@@ -451,8 +452,9 @@ class FfbState:
 
 class ExtraEffects:
     """Haelt Vibration, Feder und Daempfer im Lenkrad auf dem Stand des Spiels."""
-    def __init__(self, wheel, state):
+    def __init__(self, wheel, state, base_damper=0):
         self.wheel, self.state = wheel, state
+        self.base_damper = int(clamp(base_damper, 0, 100))
         self.slot_of = {}      # Effektblock des Spiels -> Platz im Lenkrad
         self.sent = {}         # Platz-ID -> [zuletzt gesendete Werte, Zeit des letzten (Neu-)Starts]
         self.phase = {}        # Platz-ID -> (Phase 0..255, Periode in ms) beim letzten (Neu-)Start
@@ -521,6 +523,11 @@ class ExtraEffects:
         for slot, et, kind, strength in ((SPRING_SLOT, ET_SPRING, 0x40, SPRING_STRENGTH),
                                          (DAMPER_SLOT, ET_DAMPER, 0x41, DAMPER_STRENGTH)):
             params = self.state.condition(et, strength)
+            if et == ET_DAMPER and self.base_damper:
+                base = self.base_damper
+                # Grunddaempfung gilt immer; ein staerkerer Daempfer des Spiels hat Vorrang
+                if params is None or min(params[0], params[1]) < base:
+                    params = (base, base, 0, 0, base, base)
             self._sync(slot, (kind, params) if params else None,
                        lambda: w.start_condition(slot, kind, params),
                        lambda: w.change_condition(slot, params))
@@ -531,7 +538,7 @@ def ffb_worker(wheel, state, stop_event):
     last_left = None
     last_level = None
     last_play = 0.0
-    extra = ExtraEffects(wheel, state)
+    extra = ExtraEffects(wheel, state, BASE_DAMPER)
     while not stop_event.is_set():
         state.changed.wait(UPDATE_SECONDS)
         state.changed.clear()
