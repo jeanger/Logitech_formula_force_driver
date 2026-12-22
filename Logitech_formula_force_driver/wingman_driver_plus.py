@@ -5,12 +5,14 @@ ERWEITERTE VERSION von wingman_driver.py (Original: PhilColbert,
 github.com/PhilColbert/Logitech_formula_force_driver). Neu:
   - Vibrationen (Sinus, Rechteck, Dreieck, Saegezahn), Feder und Daempfer
   - Effekte mit fester Dauer enden von selbst
-  - Testmenue:  py wingman_driver_plus.py test      (einzelner Test: ... test 4)
+  - Testmenue:  py wingman_driver_plus.py test      (Auswahl: ... test 4 9-13)
 Paketformate der neuen Effekte nach dem Linux-Treiber "iforce" (iforce-ff.c,
 Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
 Am echten Lenkrad bestaetigt (Testmenue, 22.12.2026): Sinus, Rechteck, Feder,
-Daempfer, Vibration + konstante Kraft gleichzeitig. Noch offen: Dreieck, Saegezahn,
-Staerkeaenderung einer laufenden Vibration und das Zusammenspiel mit Spielen.
+Daempfer, Vibration + konstante Kraft gleichzeitig. Eine laufende Vibration
+uebernimmt neue Werte NICHT von selbst (Test 4), sie muss neu gestartet werden.
+Noch offen: welcher Neustart am besten klappt (Tests 9-13), Dreieck, Saegezahn
+und das Zusammenspiel mit Spielen.
 
 Reads the wheel over USB (WinUSB driver installed with Zadig) and feeds a
 vJoy virtual device that games can use. Constant-force effects that games
@@ -61,6 +63,7 @@ VIBRATION_STRENGTH = 0.5
 SPRING_STRENGTH = 0.5
 DAMPER_STRENGTH = 0.5
 VIBRATION_MIN_LEVEL = 20    # schwaechste Vibration, die gesendet wird (0..127)
+VIBRATION_CHANGE = "play"   # Neustart nach Aenderung: "play", "stop" oder "upload" (Tests 9, 10, 11)
 RESPECT_DURATION = True     # Effekte nach ihrer vom Spiel gesetzten Dauer beenden
 # --------------------------------------------------------------------------
 
@@ -183,6 +186,21 @@ class Wheel:
     def start_periodic(self, slot, wave, left, params):
         self.set_periodic(slot, *params)
         self._core(slot[0], wave, 0x20, 0x40 if left else 0xC0, slot[1], slot[2])
+        self.play(slot[0])
+
+    def change_periodic(self, slot, wave, left, params, mode=None):
+        """Laufende Vibration aendern. Neue Werte allein ignoriert das Lenkrad."""
+        mode = mode or VIBRATION_CHANGE
+        if mode == "upload":
+            self.start_periodic(slot, wave, left, params)
+            return
+        self.set_periodic(slot, *params)
+        if mode == "stop":
+            self.stop(slot[0])
+        self.play(slot[0])
+
+    def change_condition(self, slot, params):
+        self.set_condition(slot, *params)
         self.play(slot[0])
 
     def set_condition(self, slot, right_k, left_k, center, deadband, right_sat, left_sat):
@@ -436,10 +454,11 @@ class ExtraEffects:
     def __init__(self, wheel, state):
         self.wheel, self.state = wheel, state
         self.slot_of = {}      # Effektblock des Spiels -> Platz im Lenkrad
-        self.sent = {}         # Platz-ID -> [zuletzt gesendete Werte, Startzeit]
+        self.sent = {}         # Platz-ID -> [zuletzt gesendete Werte, Zeit des letzten (Neu-)Starts]
+        self.phase = {}        # Platz-ID -> (Phase 0..255, Periode in ms) beim letzten (Neu-)Start
         self.next_update = 0.0
 
-    def _sync(self, slot, spec, start, update):
+    def _sync(self, slot, spec, start, update, due=lambda old, new, age: True):
         """spec None = aus; spec[0] = Grundtyp, spec[1] = laufend aenderbare Werte"""
         sid, now = slot[0], time.monotonic()
         old = self.sent.get(sid)
@@ -453,12 +472,31 @@ class ExtraEffects:
             start()
             self.sent[sid] = [spec, now]
             return
-        if old[0][1] != spec[1]:
-            update()                              # ohne Neustart, damit die Schwingung durchlaeuft
-            old[0] = spec
-        if now - old[1] > REFRESH_SECONDS:
-            self.wheel.play(sid)
-            old[1] = now
+        age = now - old[1]
+        if (old[0][1] != spec[1] and due(old[0][1], spec[1], age)) or age > REFRESH_SECONDS:
+            update()
+            self.sent[sid] = [spec, now]
+
+    @staticmethod
+    def _vibration_due(old, new, age):
+        """Jede Aenderung startet die Schwingung neu - deshalb nicht oefter als noetig:
+        deutliche Aenderungen nach 0,1 s, kleine erst nach 0,5 s."""
+        big = (abs(new[0] - old[0]) >= 4 or abs(new[1] - old[1]) >= 4
+               or abs(new[3] - old[3]) > 0.05 * old[3])
+        return age >= (0.1 if big else 0.5)
+
+    def _start_vibration(self, slot, wave, left, params):
+        self.phase[slot[0]] = (params[2], params[3])
+        self.wheel.start_periodic(slot, wave, left, params)
+
+    def _change_vibration(self, slot, wave, left, params):
+        """Neustart dort, wo die Schwingung gerade steht, damit es keinen Sprung gibt."""
+        level, offset, _, period = params
+        phase0, old_period = self.phase[slot[0]]
+        elapsed_ms = (time.monotonic() - self.sent[slot[0]][1]) * 1000.0
+        phase = int(phase0 + 256 * elapsed_ms / old_period) & 0xFF
+        self.wheel.change_periodic(slot, wave, left, (level, offset, phase, period))
+        self.phase[slot[0]] = (phase, period)
 
     def step(self):
         now = time.monotonic()
@@ -476,14 +514,15 @@ class ExtraEffects:
                 self.slot_of[idx] = next(s for s in PERIODIC_SLOTS if s not in self.slot_of.values())
             slot = self.slot_of[idx]
             self._sync(slot, ((wave, left), params),
-                       lambda: w.start_periodic(slot, wave, left, params),
-                       lambda: w.set_periodic(slot, *params))
+                       lambda: self._start_vibration(slot, wave, left, params),
+                       lambda: self._change_vibration(slot, wave, left, params),
+                       self._vibration_due)
         for slot, et, kind, strength in ((SPRING_SLOT, ET_SPRING, 0x40, SPRING_STRENGTH),
                                          (DAMPER_SLOT, ET_DAMPER, 0x41, DAMPER_STRENGTH)):
             params = self.state.condition(et, strength)
             self._sync(slot, (kind, params) if params else None,
                        lambda: w.start_condition(slot, kind, params),
-                       lambda: w.set_condition(slot, *params))
+                       lambda: w.change_condition(slot, params))
 
 
 def ffb_worker(wheel, state, stop_event):
@@ -540,12 +579,40 @@ def test_menu():
         time.sleep(2)
         wheel.stop(p1[0])
 
-    def level_change():
+    def compare():
+        for level in (30, 70):
+            wheel.start_periodic(p1, 0x22, True, (level, 0, 0, 60))
+            time.sleep(1.5)
+            wheel.stop(p1[0])
+            time.sleep(0.8)
+
+    def level_change(mode):
         wheel.start_periodic(p1, 0x22, True, (30, 0, 0, 60))
         time.sleep(1.5)
-        wheel.set_periodic(p1, 70, 0, 0, 60)
+        wheel.change_periodic(p1, 0x22, True, (70, 0, 0, 60), mode)
         time.sleep(1.5)
         wheel.stop(p1[0])
+
+    def swell():
+        """Wie im Spiel: die Staerke steigt laufend, ueber denselben Weg wie im Betrieb."""
+        state = FfbState(FfbLog(0))
+        e = state.effects[1] = Effect()
+        e.kind, e.playing = 4, True
+        extra = ExtraEffects(wheel, state)
+        for n in range(80):
+            e.period = (2000 + 100 * n, 0, 0, 60)
+            extra.step()
+            time.sleep(0.05)
+        e.playing = False
+        extra.next_update = 0.0
+        extra.step()
+
+    def spring_change():
+        wheel.start_condition(SPRING_SLOT, 0x40, (20, 20, 0, 0, 20, 20))
+        time.sleep(4)
+        wheel.change_condition(SPRING_SLOT, (80, 80, 0, 0, 80, 80))
+        time.sleep(4)
+        wheel.stop(SPRING_SLOT[0])
 
     def condition(slot, kind, k):
         wheel.start_condition(slot, kind, (k, k, 0, 0, k, k))
@@ -564,11 +631,16 @@ def test_menu():
         ("Vibration langsam (Sinus, 5 pro Sekunde, 2 s)", lambda: vibration(0x22, 200)),
         ("Vibration schnell (Sinus, 25 pro Sekunde, 2 s)", lambda: vibration(0x22, 40)),
         ("Vibration Rechteck (10 pro Sekunde, 2 s)", lambda: vibration(0x20, 100)),
-        ("Vibration, 3 s: Wird sie nach der Haelfte deutlich staerker?", level_change),
+        ("Zwei getrennte Vibrationen: Ist die zweite staerker?", compare),
         ("Feder schwach, 6 s: Lenkrad drehen und loslassen", lambda: condition(SPRING_SLOT, 0x40, 30)),
         ("Feder mittel, 6 s: Lenkrad drehen und loslassen", lambda: condition(SPRING_SLOT, 0x40, 60)),
         ("Daempfer mittel, 6 s: zuegig hin und her drehen", lambda: condition(DAMPER_SLOT, 0x41, 60)),
         ("Druck nach links UND Vibration gleichzeitig, 2 s", both),
+        ("Variante A (play), 3 s: Wird die Vibration nach der Haelfte staerker?", lambda: level_change("play")),
+        ("Variante B (stop), 3 s: Wird die Vibration nach der Haelfte staerker?", lambda: level_change("stop")),
+        ("Variante C (upload), 3 s: Wird die Vibration nach der Haelfte staerker?", lambda: level_change("upload")),
+        ("Vibration schwillt 4 s lang an: Gleichmaessig oder ruckelig?", swell),
+        ("Feder, 8 s: Lenkrad bewegen. Wird sie nach der Haelfte staerker?", spring_change),
     ]
     print("\nVORSICHT: Das Lenkrad bewegt sich von selbst. Locker festhalten,"
           "\nFinger und Kabel weg von den Speichen. Strg+C bricht ab.\n")
@@ -576,9 +648,12 @@ def test_menu():
         wheel.ffb_enable(True)
         wheel.ffb_gain(127)
         wheel.centring(0)
-        only = sys.argv[2] if len(sys.argv) > 2 else None
+        only = set()
+        for arg in sys.argv[2:]:                  # z. B. "4 9-13"
+            first, _, last = arg.partition("-")
+            only.update(range(int(first), int(last or first) + 1))
         for n, (label, run) in enumerate(tests, 1):
-            if only and only != str(n):
+            if only and n not in only:
                 continue
             if input(f"\nTest {n}/{len(tests)}: {label}\n  Enter = starten, x = ueberspringen: ").strip().lower() == "x":
                 continue
