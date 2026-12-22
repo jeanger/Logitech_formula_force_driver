@@ -96,7 +96,7 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.
 3. Run `py wingman_driver_plus.py` before starting the game.
 
-Strengths are set at the top of the file: `VIBRATION_STRENGTH`, `SPRING_STRENGTH`, `DAMPER_STRENGTH` (0.0-1.0). Friction, inertia, ramp and game-defined envelopes are not supported.
+Strengths are set at the top of the file: `VIBRATION_STRENGTH`, `SPRING_STRENGTH`, `DAMPER_STRENGTH` (0.0-1.0). If the wheel swings from side to side on straights, raise `BASE_DAMPER` (0-100), a constant damping by the wheel itself. Friction, inertia, ramp and game-defined envelopes are not supported.
 
 The packet formats of the new effects follow the Linux kernel's `iforce` driver (`iforce-ff.c`, Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
 
