@@ -90,7 +90,7 @@ At the top of `wingman_driver.py`:
 
 Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), spring and damper effects from games. Effects with a fixed duration also end on their own.
 
-> Tested against a simulated wheel only - **not yet confirmed on real hardware**.
+> Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, and vibration combined with a constant force. Not yet confirmed: triangle and sawtooth, changing the strength of a running vibration, and use with actual games.
 
 1. Close `wingman_driver.py`, then run the guided test: `py wingman_driver_plus.py test`. **The wheel can move on its own - hold it lightly.** Results are saved to `wingman_effekte_ergebnis.txt`. (Prompts are in German.)
 2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.

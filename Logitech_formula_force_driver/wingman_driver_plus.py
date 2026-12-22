@@ -5,10 +5,12 @@ ERWEITERTE VERSION von wingman_driver.py (Original: PhilColbert,
 github.com/PhilColbert/Logitech_formula_force_driver). Neu:
   - Vibrationen (Sinus, Rechteck, Dreieck, Saegezahn), Feder und Daempfer
   - Effekte mit fester Dauer enden von selbst
-  - Testmenue:  py wingman_driver_plus.py test
+  - Testmenue:  py wingman_driver_plus.py test      (einzelner Test: ... test 4)
 Paketformate der neuen Effekte nach dem Linux-Treiber "iforce" (iforce-ff.c,
 Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
-Die neuen Effekte sind auf echter Hardware noch NICHT bestaetigt.
+Am echten Lenkrad bestaetigt (Testmenue, 22.12.2026): Sinus, Rechteck, Feder,
+Daempfer, Vibration + konstante Kraft gleichzeitig. Noch offen: Dreieck, Saegezahn,
+Staerkeaenderung einer laufenden Vibration und das Zusammenspiel mit Spielen.
 
 Reads the wheel over USB (WinUSB driver installed with Zadig) and feeds a
 vJoy virtual device that games can use. Constant-force effects that games
@@ -164,7 +166,7 @@ class Wheel:
     def stop(self, effect_id=EFFECT_ID):
         self.send(0x41, effect_id, 0x00, 0x00)
 
-    # --- neu, nach iforce-ff.c (noch nicht am Lenkrad bestaetigt)
+    # --- neu, nach iforce-ff.c
     def _core(self, effect_id, kind, axes, direction, mod1, mod2):
         self.send(0x01, effect_id, kind, axes,
                   lo(EFFECT_DURATION_MS), hi(EFFECT_DURATION_MS), direction,
@@ -562,7 +564,7 @@ def test_menu():
         ("Vibration langsam (Sinus, 5 pro Sekunde, 2 s)", lambda: vibration(0x22, 200)),
         ("Vibration schnell (Sinus, 25 pro Sekunde, 2 s)", lambda: vibration(0x22, 40)),
         ("Vibration Rechteck (10 pro Sekunde, 2 s)", lambda: vibration(0x20, 100)),
-        ("Vibration wird nach 1,5 s staerker", level_change),
+        ("Vibration, 3 s: Wird sie nach der Haelfte deutlich staerker?", level_change),
         ("Feder schwach, 6 s: Lenkrad drehen und loslassen", lambda: condition(SPRING_SLOT, 0x40, 30)),
         ("Feder mittel, 6 s: Lenkrad drehen und loslassen", lambda: condition(SPRING_SLOT, 0x40, 60)),
         ("Daempfer mittel, 6 s: zuegig hin und her drehen", lambda: condition(DAMPER_SLOT, 0x41, 60)),
@@ -574,7 +576,10 @@ def test_menu():
         wheel.ffb_enable(True)
         wheel.ffb_gain(127)
         wheel.centring(0)
+        only = sys.argv[2] if len(sys.argv) > 2 else None
         for n, (label, run) in enumerate(tests, 1):
+            if only and only != str(n):
+                continue
             if input(f"\nTest {n}/{len(tests)}: {label}\n  Enter = starten, x = ueberspringen: ").strip().lower() == "x":
                 continue
             try:
@@ -591,7 +596,7 @@ def test_menu():
             wheel.ffb_enable(False)
         except Exception as e:
             print("Konnte die Kraefte nicht abschalten:", e, "- Lenkrad ausstecken.")
-        with open("wingman_effekte_ergebnis.txt", "w", encoding="utf-8") as f:
+        with open("wingman_effekte_ergebnis.txt", "w", encoding="utf-8-sig") as f:
             f.writelines(f"{label}: {answer}\n" for label, answer in results)
         print("\nErgebnisse gespeichert in wingman_effekte_ergebnis.txt")
 
