@@ -15,8 +15,9 @@ It works as a small Python program that talks to the wheel directly over USB and
 | Accelerator / brake | ✅ separate axes (Y, Z) or combined on Y |
 | Buttons | ✅ 4 wheel buttons + 2 paddles → vJoy buttons 1–6 |
 | Centring spring | ✅ adjustable |
-| Force feedback | ✅ constant-force effects (what most racing games use for road feel, cornering and bumps) |
-| Spring / damper / periodic effects from games | ❌ not yet (logged, but ignored) |
+| Force feedback (both drivers) | ✅ Constant force |
+| Spring / damper / sine / square (`wingman_driver_plus.py`) | ✅ Confirmed on real hardware |
+| Triangle / sawtooth (`wingman_driver_plus.py`) | ⚠️ Implemented, not yet confirmed on real hardware |
 
 Tested with a racing game sending constant-force FFB (bumps and cornering felt through the wheel).
 **Forza Horizon 6** sees the wheel and its controls, but does not send any force feedback to the vJoy device, so FFB does not work in that game.
@@ -284,7 +285,8 @@ Findings from testing:
 ## Known issues
 
 - The right paddle on the test wheel was not detected at all by the wheel's electronics (hardware fault); it should appear as vJoy button 2 on a working wheel.
-- Only constant-force effects are passed to the wheel.
+- The original `wingman_driver.py` supports constant-force effects only. The experimental `wingman_driver_plus.py` also supports spring, damper and periodic effects (see the extended version section for hardware verification status).
+- Friction, inertia, ramp and game-defined envelopes are not supported by the extended driver.
 - No force feedback in Forza Horizon 6 (the game sends none to vJoy).
 
 ## Credits
