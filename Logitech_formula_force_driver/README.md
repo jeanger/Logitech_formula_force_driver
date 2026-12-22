@@ -85,6 +85,20 @@ At the top of `wingman_driver.py`:
 | `LOG_FFB_EVENTS` | `300` | number of game FFB events written to `wingman_ffb_log.txt` (0 = none) |
 | `DEBUG_FFB` | `True` | print every command sent to the wheel – set `False` once it works |
 
+## Extended version: `wingman_driver_plus.py` (experimental)
+
+Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), spring and damper effects from games. Effects with a fixed duration also end on their own.
+
+> Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Not yet confirmed: triangle and sawtooth.
+
+1. Close `wingman_driver.py`, then run the guided test: `py wingman_driver_plus.py test`. **The wheel can move on its own - hold it lightly.** Results are saved to `wingman_effekte_ergebnis.txt`. (Prompts are in German.)
+2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.
+3. Run `py wingman_driver_plus.py` before starting the game.
+
+Strengths are set at the top of the file: `VIBRATION_STRENGTH`, `SPRING_STRENGTH`, `DAMPER_STRENGTH` (0.0-1.0). Friction, inertia, ramp and game-defined envelopes are not supported.
+
+The packet formats of the new effects follow the Linux kernel's `iforce` driver (`iforce-ff.c`, Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
+
 ## Troubleshooting
 
 - **"Wheel not found"** – wheel unplugged, Zadig/WinUSB not installed, or another script (e.g. a test script) already has the wheel open. Only one program can use the wheel at a time.
