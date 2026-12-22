@@ -10,9 +10,9 @@ Paketformate der neuen Effekte nach dem Linux-Treiber "iforce" (iforce-ff.c,
 Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
 Am echten Lenkrad bestaetigt (Testmenue, 22.12.2026): Sinus, Rechteck, Feder,
 Daempfer, Vibration + konstante Kraft gleichzeitig. Eine laufende Vibration
-uebernimmt neue Werte NICHT von selbst (Test 4), sie muss neu gestartet werden.
-Noch offen: welcher Neustart am besten klappt (Tests 9-13), Dreieck, Saegezahn
-und das Zusammenspiel mit Spielen.
+uebernimmt neue Werte NICHT von selbst, sie muss neu gestartet werden - alle drei
+Arten in Tests 9-11 klappen, ebenso die Aenderung einer laufenden Feder (Test 13).
+Noch offen: Dreieck, Saegezahn und das Zusammenspiel mit Spielen.
 
 Reads the wheel over USB (WinUSB driver installed with Zadig) and feeds a
 vJoy virtual device that games can use. Constant-force effects that games
@@ -480,10 +480,11 @@ class ExtraEffects:
     @staticmethod
     def _vibration_due(old, new, age):
         """Jede Aenderung startet die Schwingung neu - deshalb nicht oefter als noetig:
-        deutliche Aenderungen nach 0,1 s, kleine erst nach 0,5 s."""
-        big = (abs(new[0] - old[0]) >= 4 or abs(new[1] - old[1]) >= 4
+        Aenderungen ab 2 Stufen nach 0,1 s, kleinere erst nach 0,25 s.
+        (Mit Schwelle 4 war ein Anschwellen am Lenkrad als Stufen spuerbar.)"""
+        big = (abs(new[0] - old[0]) >= 2 or abs(new[1] - old[1]) >= 2
                or abs(new[3] - old[3]) > 0.05 * old[3])
-        return age >= (0.1 if big else 0.5)
+        return age >= (0.1 if big else 0.25)
 
     def _start_vibration(self, slot, wave, left, params):
         self.phase[slot[0]] = (params[2], params[3])
