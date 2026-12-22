@@ -129,6 +129,35 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 - **Steering too heavy:** lower `BASE_DAMPER` or `CENTRING_STRENGTH`.
 - **Vibration too weak or too strong:** change `VIBRATION_STRENGTH`.
 
+### Setting up a new game
+
+1. Start `py wingman_driver_plus.py`, then the game. Assign steering, pedals and buttons to the vJoy device.
+2. Switch force feedback on in the game and start at about 50%. Hold the wheel firmly when you first drive off.
+3. If the wheel pulls away from the centre, stop the driver with Ctrl+C and set `INVERT_FFB = True`. This can differ from game to game.
+4. Drive for a few minutes: a straight, fast corners, kerbs, grass.
+5. Tune in this order, one change at a time: first the game's own settings, then the driver (see *Tuning* above).
+6. Write down the values that worked, and copy `wingman_ffb_log.txt` to a name of its own, e.g. `log_gamename.txt`. The driver overwrites it at every start.
+
+**Steering feels progressive, nervous or sluggish?** The driver passes the steering angle on linearly, so look in the game for steering linearity, sensitivity, dead zone or steering lock. How *heavy* the wheel feels is a separate matter: that is set by the force feedback settings.
+
+| What you notice | Where to look first |
+|---|---|
+| Car reacts nervously around the centre | lower the game's steering sensitivity, or make its linearity less direct |
+| Car hardly reacts around the centre | reduce the game's steering dead zone |
+| Car turns in too suddenly at larger angles | set the game's steering linearity closer to linear |
+| No force feedback at all | check whether `wingman_ffb_log.txt` stays empty: then the game sends nothing to vJoy |
+
+Template for your notes:
+
+```
+Game:
+Force feedback in the game (strength, mode):
+Steering in the game (linearity, sensitivity, dead zone):
+Changed driver settings:
+Good:
+Not good:
+```
+
 The packet formats of the new effects follow the Linux kernel's `iforce` driver (`iforce-ff.c`, Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
 
 ## Deutsch: Erweiterte Version `wingman_driver_plus.py` (experimentell)
@@ -167,6 +196,35 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 - **Lenkrad pendelt auf der Geraden:** `BASE_DAMPER` erhöhen (50, dann 70), danach `FFB_DEADBAND` auf `0.05`, danach die Force-Feedback-Stärke im Spiel senken.
 - **Lenkung zu schwer:** `BASE_DAMPER` oder `CENTRING_STRENGTH` senken.
 - **Vibration zu schwach oder zu stark:** `VIBRATION_STRENGTH` ändern.
+
+### Ein neues Spiel einrichten
+
+1. Erst `py wingman_driver_plus.py` starten, dann das Spiel. Lenkung, Pedale und Tasten dem vJoy-Gerät zuweisen.
+2. Force Feedback im Spiel einschalten und mit etwa 50 % anfangen. Das Lenkrad beim ersten Losfahren gut festhalten.
+3. Zieht das Lenkrad von der Mitte weg, den Treiber mit Strg+C beenden und `INVERT_FFB = True` setzen. Das kann von Spiel zu Spiel verschieden sein.
+4. Ein paar Minuten fahren: Gerade, schnelle Kurven, Curbs, Gras.
+5. In dieser Reihenfolge abstimmen und immer nur eine Sache ändern: zuerst die Einstellungen im Spiel, dann den Treiber (siehe *Feinabstimmung* oben).
+6. Gute Werte notieren und `wingman_ffb_log.txt` unter eigenem Namen sichern, zum Beispiel `log_spielname.txt`. Der Treiber überschreibt sie bei jedem Start.
+
+**Die Lenkung wirkt progressiv, nervös oder träge?** Der Treiber gibt den Lenkwinkel linear weiter. Deshalb im Spiel nach Lenkungslinearität, Empfindlichkeit, Totzone oder Lenkwinkel suchen. Wie *schwer* sich das Lenkrad dreht, ist etwas anderes: Das regeln die Force-Feedback-Einstellungen.
+
+| Was auffällt | Wo man zuerst sucht |
+|---|---|
+| Auto reagiert um die Mitte nervös | Lenkempfindlichkeit im Spiel senken oder die Linearität weniger direkt einstellen |
+| Auto reagiert um die Mitte kaum | Lenk-Totzone im Spiel verkleinern |
+| Auto lenkt bei größerem Einschlag zu plötzlich ein | Lenkungslinearität im Spiel näher an linear stellen |
+| Gar kein Force Feedback | prüfen, ob `wingman_ffb_log.txt` leer bleibt: Dann sendet das Spiel nichts an vJoy |
+
+Vorlage für Notizen:
+
+```
+Spiel:
+Force Feedback im Spiel (Stärke, Modus):
+Lenkung im Spiel (Linearität, Empfindlichkeit, Totzone):
+Geänderte Treiber-Einstellungen:
+Gut:
+Nicht gut:
+```
 
 ## Troubleshooting
 
