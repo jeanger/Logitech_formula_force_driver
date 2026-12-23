@@ -50,6 +50,11 @@ Open **Configure vJoy** and set up **device 1**:
 
 Click **Apply**.
 
+Example with vJoy 2.2.2.0, including the additional effects used by `wingman_driver_plus.py`:
+*Beispiel mit vJoy 2.2.2.0, samt den zusätzlichen Effekten für `wingman_driver_plus.py`:*
+
+![Configure vJoy 2.2.2.0, device 1: axes X, Y, Z, 6 buttons, 0 POVs, effects enabled except Ramp, Inertia and Friction](images/vjoy_2.2.2.0_config.png)
+
 ### 3. Install the Python libraries
 
 ```
@@ -167,7 +172,7 @@ The packet formats of the new effects follow the Linux kernel's `iforce` driver 
 Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und Sägezahn sind am echten Lenkrad noch nicht bestätigt. Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
 
 1. `wingman_driver.py` beenden und den geführten Test starten: `py wingman_driver_plus.py test` (Auswahl zum Beispiel mit `test 4 9-13`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
-2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen.
+2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
 
 Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Fehlern in Folge schaltet sie nur das Force Feedback ab, Lenkung und Pedale laufen weiter. Tests ohne Lenkrad: `py test_wingman_driver_plus.py`.
