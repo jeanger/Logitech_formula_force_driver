@@ -5,6 +5,8 @@ ERWEITERTE VERSION von wingman_driver.py (Original: PhilColbert,
 github.com/PhilColbert/Logitech_formula_force_driver). Neu:
   - Vibrationen (Sinus, Rechteck, Dreieck, Saegezahn), Feder und Daempfer
   - Effekte mit fester Dauer enden von selbst
+  - Staerke 0, Pause, Stop, Reset und Beenden werden korrekt behandelt
+  - USB-Aussetzer: mehrere Versuche, danach nur Force Feedback aus (Lenkung laeuft weiter)
   - Testmenue:  py wingman_driver_plus.py test      (Auswahl: ... test 4 9-13)
 Paketformate der neuen Effekte nach dem Linux-Treiber "iforce" (iforce-ff.c,
 Vojtech Pavlik / Johann Deneux, GPL-2.0-or-later).
@@ -23,7 +25,7 @@ Requirements (Windows 11):
   2. vJoy 2.2.x (BrunnerInnovation fork) installed, device 1 configured with:
        axes X, Y, Z  |  6 buttons  |  0 POV hats
        Enable Effects ticked, with at least "Constant Force" ticked
-  3. python -m pip install pyusb libusb-package pyvjoyffb
+  3. python -m pip install pyusb libusb-package pyvjoyffb==0.4
 Run:  python wingman_driver_plus.py     (Ctrl+C to stop; force feedback is turned off on exit)
 
 vJoy mapping:
@@ -39,6 +41,7 @@ Wheel protocol confirmed by our tests:
   push = magnitude 127 + envelope level (sets strength) + direction 0x40 left / 0xC0 right
 """
 import math
+from importlib.metadata import version, PackageNotFoundError
 import sys
 import threading
 import time
@@ -66,6 +69,7 @@ BASE_DAMPER = 35            # staendige Grunddaempfung gegen Pendeln um die Mitt
 VIBRATION_MIN_LEVEL = 20    # schwaechste Vibration, die gesendet wird (0..127)
 VIBRATION_CHANGE = "play"   # Neustart nach Aenderung: "play", "stop" oder "upload" (Tests 9, 10, 11)
 RESPECT_DURATION = True     # Effekte nach ihrer vom Spiel gesetzten Dauer beenden
+ALLOW_MIDGAME_RESUME = False # opt-in: start constant effects without an explicit START report
 # --------------------------------------------------------------------------
 
 VID, PID = 0x046D, 0xC291
@@ -82,6 +86,8 @@ VJOY_MAX = 0x8000
 PERIODIC_SLOTS = [(1, 0x10, 0x1C), (2, 0x2A, 0x36), (3, 0x44, 0x50)]   # (id, Periode, Huellkurve)
 SPRING_SLOT = (4, 0x5E, 0x66)                                          # (id, X-Block, Y-Block)
 DAMPER_SLOT = (5, 0x6E, 0x76)
+USB_RETRIES = 5               # so viele USB-Fehler in Folge, bis aufgegeben wird
+USB_RETRY_SECONDS = 0.05      # Pause zwischen den Versuchen
 UPDATE_SECONDS = 0.05         # Vibration/Feder/Daempfer hoechstens 20x pro Sekunde aendern
 
 # Effekttypen von vJoy -> Wellenform-Code des Lenkrads
@@ -216,8 +222,28 @@ class Wheel:
         self.play(slot[0])
 
     def stop_all(self):
+        errors = []
         for effect_id in range(6):
-            self.stop(effect_id)
+            try:
+                self.stop(effect_id)
+            except Exception as exc:
+                errors.append((effect_id, exc))
+        if errors:
+            raise RuntimeError(f"Failed to stop some effects: {errors}")
+
+    def shutdown(self):
+        """Try every shutdown operation independently, even after USB errors."""
+        errors = []
+        for action in (lambda: self.ffb_enable(False), self.stop_all,
+                       lambda: self.centring(0), lambda: self.ffb_enable(False)):
+            try:
+                action()
+            except Exception as exc:
+                errors.append(exc)
+        if errors:
+            print("Force feedback shutdown errors:", errors,
+                  "- disconnect the wheel power if forces remain.")
+        return not errors
 
 
 # ===================================================== game force feedback
@@ -230,14 +256,20 @@ class FfbLog:
         self.lock = threading.Lock()
 
     def write(self, kind, *parts):
-        if not self.f:
-            return
         with self.lock:
+            if not self.f:
+                return
             n = self.count[kind] = self.count.get(kind, 0) + 1
             if n > self.limit:
                 return
             self.f.write(f"{time.strftime('%H:%M:%S')} {kind} " + " ".join(str(p) for p in parts) + "\n")
             self.f.flush()
+
+    def close(self):
+        with self.lock:
+            if self.f:
+                self.f.close()
+                self.f = None
 
 
 def field(obj, *names, default=None):
@@ -317,6 +349,8 @@ class FfbState:
         self.device_gain = 1.0
         self.enabled = True
         self.paused = False
+        self.pause_started = None
+        self.allow_implicit_start = ALLOW_MIDGAME_RESUME
 
     # ---- vom Spiel (vJoy-Callback)
     def packet(self, data, reptype):
@@ -334,7 +368,7 @@ class FfbState:
             if reptype == PT_CTRL:
                 self._ctrl(data)
             elif reptype == PT_GAIN:
-                self.device_gain = data / 255.0
+                self.device_gain = clamp(data / 255.0, 0.0, 1.0)
             elif reptype == PT_FREE:
                 self.effects.pop(data, None)
             else:
@@ -348,16 +382,33 @@ class FfbState:
             self.enabled = True
         elif ctrl == 2:                    # disable actuators
             self.enabled = False
-        elif ctrl == 3:                    # stop all
+        elif ctrl == 3:                    # stop all game effects
+            self.allow_implicit_start = False
             for e in self.effects.values():
                 e.playing = False
+                e.seen_op = True
         elif ctrl == 4:                    # reset
+            # PID device reset: clears pause, ENABLES all actuators, clears all effects
             self.effects.clear()
+            self.allow_implicit_start = False
+            self.enabled = True
             self.paused = False
-        elif ctrl == 5:
+            self.pause_started = None
+        elif ctrl == 5 and not self.paused:
             self.paused = True
-        elif ctrl == 6:
+            self.pause_started = time.monotonic()
+        elif ctrl == 6 and self.paused:
+            now = time.monotonic()
+            if self.pause_started is not None:
+                for e in self.effects.values():
+                    if e.playing and e.seen_op:
+                        e.started += now - max(self.pause_started, e.started)
             self.paused = False
+            self.pause_started = None
+
+    def actuators_active(self):
+        with self.lock:
+            return self.enabled and not self.paused and self.device_gain > 0
 
     def _effect_packet(self, e, data, reptype):
         get = lambda name, default=0: field(data, name, default=default)
@@ -365,14 +416,14 @@ class FfbState:
             e.kind = get("EffectType")
             e.dircomp = direction_component(data)
             g = get("Gain", 255)
-            e.gain = (g / 255.0) if g else 1.0
+            e.gain = clamp(g / 255.0, 0.0, 1.0)
             ms = get("Duration")
-            e.duration = None if ms == 0 or ms >= 0x7FFF else ms / 1000.0
+            e.duration = None if ms in (0, 0x7FFF, 0xFFFF) else ms / 1000.0
         elif reptype == PT_CONST:
             e.magnitude = get("Magnitude")
             # If this program was restarted mid-game, it missed the game's one-off
             # "start" message. Treat updates for an effect never seen start/stop as playing.
-            if not e.seen_op:
+            if self.allow_implicit_start and not e.seen_op:
                 e.playing = True
         elif reptype == PT_PERIOD:
             e.period = (get("Magnitude"), get("Offset"), get("Phase"), get("Period"))
@@ -381,12 +432,14 @@ class FfbState:
                 e.cond = (get("PosCoeff"), get("NegCoeff"), get("CenterPointOffset"),
                           get("DeadBand"), get("PosSatur"), get("NegSatur"))
         elif reptype == PT_OP:
+            self.allow_implicit_start = False
             op = get("EffectOp")           # 1 start, 2 solo start, 3 stop
             e.seen_op = True
             if op in (1, 2):
                 if op == 2:
                     for other in self.effects.values():
                         other.playing = False
+                        other.seen_op = True
                 e.playing = True
                 e.started = time.monotonic()
                 n = get("LoopCount", 1)
@@ -396,7 +449,7 @@ class FfbState:
 
     # ---- fuer den Worker
     def _active(self):
-        if not self.enabled or self.paused:
+        if not self.enabled or self.paused or self.device_gain <= 0:
             return []
         now = time.monotonic()
         return [(i, e) for i, e in self.effects.items() if e.active(now)]
@@ -417,7 +470,7 @@ class FfbState:
                 if e.kind not in WAVES or not e.period:
                     continue
                 mag, offset, phase, period = e.period
-                k = e.gain * self.device_gain * clamp(VIBRATION_STRENGTH, 0.0, 1.0)
+                k = e.gain * self.device_gain * clamp(VIBRATION_STRENGTH, 0.0, 1.0) * abs(e.dircomp)
                 m = clamp(mag / 10000.0, 0.0, 1.0) * k
                 if m < 0.01 or period <= 0:
                     continue
@@ -441,10 +494,15 @@ class FfbState:
                 rk, lk = (clamp(round(c * k), -100, 100) for c in (pos, neg))
                 if not rk and not lk:
                     continue
-                # Saettigung 0 = vom Spiel nicht gesetzt -> keine Begrenzung
-                sat = lambda s: clamp(round((s or 10000) * k), 1, 100)
+                # DirectInput saturation is an actual force limit, including zero.
+                sat = lambda value: clamp(round(value * k), 0, 100)
+                rs, ls = sat(psat), sat(nsat)
+                rk = rk if rs else 0
+                lk = lk if ls else 0
+                if not rk and not lk:
+                    continue
                 spec = (rk, lk, clamp(round(center / 20), -500, 500), clamp(round(dead / 10), 0, 1000),
-                        sat(psat), sat(nsat))
+                        rs, ls)
                 if best is None or abs(rk) + abs(lk) > abs(best[0]) + abs(best[1]):
                     best = spec
         return best
@@ -452,13 +510,15 @@ class FfbState:
 
 class ExtraEffects:
     """Haelt Vibration, Feder und Daempfer im Lenkrad auf dem Stand des Spiels."""
-    def __init__(self, wheel, state, base_damper=0):
+    def __init__(self, wheel, state, base_damper=0, manage_centring=False):
         self.wheel, self.state = wheel, state
         self.base_damper = int(clamp(base_damper, 0, 100))
+        self.manage_centring = manage_centring
         self.slot_of = {}      # Effektblock des Spiels -> Platz im Lenkrad
         self.sent = {}         # Platz-ID -> [zuletzt gesendete Werte, Zeit des letzten (Neu-)Starts]
         self.phase = {}        # Platz-ID -> (Phase 0..255, Periode in ms) beim letzten (Neu-)Start
         self.next_update = 0.0
+        self.last_centring = None
 
     def _sync(self, slot, spec, start, update, due=lambda old, new, age: True):
         """spec None = aus; spec[0] = Grundtyp, spec[1] = laufend aenderbare Werte"""
@@ -485,7 +545,7 @@ class ExtraEffects:
         Aenderungen ab 2 Stufen nach 0,1 s, kleinere erst nach 0,25 s.
         (Mit Schwelle 4 war ein Anschwellen am Lenkrad als Stufen spuerbar.)"""
         big = (abs(new[0] - old[0]) >= 2 or abs(new[1] - old[1]) >= 2
-               or abs(new[3] - old[3]) > 0.05 * old[3])
+               or new[2] != old[2] or abs(new[3] - old[3]) > 0.05 * old[3])
         return age >= (0.1 if big else 0.25)
 
     def _start_vibration(self, slot, wave, left, params):
@@ -494,12 +554,25 @@ class ExtraEffects:
 
     def _change_vibration(self, slot, wave, left, params):
         """Neustart dort, wo die Schwingung gerade steht, damit es keinen Sprung gibt."""
-        level, offset, _, period = params
+        level, offset, requested_phase, period = params
         phase0, old_period = self.phase[slot[0]]
-        elapsed_ms = (time.monotonic() - self.sent[slot[0]][1]) * 1000.0
-        phase = int(phase0 + 256 * elapsed_ms / old_period) & 0xFF
+        old_spec = self.sent[slot[0]]
+        elapsed_ms = (time.monotonic() - old_spec[1]) * 1000.0
+        # Honor a new requested phase; otherwise preserve approximate continuity.
+        if requested_phase != old_spec[0][1][2]:
+            phase = requested_phase
+        else:
+            phase = int(phase0 + 256 * elapsed_ms / old_period) & 0xFF
         self.wheel.change_periodic(slot, wave, left, (level, offset, phase, period))
         self.phase[slot[0]] = (phase, period)
+
+    def mark_uncertain(self):
+        """Nach einem USB-Fehler: alles, was laufen koennte, neu senden oder stoppen."""
+        now = time.monotonic()
+        for sid in self.sent:
+            self.sent[sid] = [None, now]
+        self.last_centring = None
+        self.next_update = 0.0
 
     def step(self):
         now = time.monotonic()
@@ -507,6 +580,11 @@ class ExtraEffects:
             return
         self.next_update = now + UPDATE_SECONDS
         w = self.wheel
+        active = self.state.actuators_active()
+        centring = int(clamp(CENTRING_STRENGTH, 0, 127)) if active else 0
+        if self.manage_centring and centring != self.last_centring:
+            w.centring(centring)
+            self.last_centring = centring
         wanted = self.state.periodics()
         for idx in [i for i in self.slot_of if i not in wanted]:
             slot = self.slot_of[idx]
@@ -523,7 +601,7 @@ class ExtraEffects:
         for slot, et, kind, strength in ((SPRING_SLOT, ET_SPRING, 0x40, SPRING_STRENGTH),
                                          (DAMPER_SLOT, ET_DAMPER, 0x41, DAMPER_STRENGTH)):
             params = self.state.condition(et, strength)
-            if et == ET_DAMPER and self.base_damper:
+            if active and et == ET_DAMPER and self.base_damper:
                 base = self.base_damper
                 # Grunddaempfung gilt immer; ein staerkerer Daempfer des Spiels hat Vorrang
                 if params is None or min(params[0], params[1]) < base:
@@ -534,26 +612,39 @@ class ExtraEffects:
 
 
 def ffb_worker(wheel, state, stop_event):
+    """Only USB writer while running. Always switches the forces off when it ends;
+    steering and pedals are handled by the main thread and keep working."""
+    try:
+        ffb_loop(wheel, state, stop_event)
+    finally:
+        stop_event.set()
+        wheel.shutdown()
+
+
+def ffb_loop(wheel, state, stop_event):
     playing = False
     last_left = None
     last_level = None
     last_play = 0.0
-    extra = ExtraEffects(wheel, state, BASE_DAMPER)
+    errors = 0
+    extra = ExtraEffects(wheel, state, BASE_DAMPER, manage_centring=True)
     while not stop_event.is_set():
         state.changed.wait(UPDATE_SECONDS)
         state.changed.clear()
-        f = state.force()
-        if INVERT_FFB:
-            f = -f
+        if stop_event.is_set():
+            break
         try:
-            if abs(f) < FFB_DEADBAND:
+            f = state.force()
+            if INVERT_FFB:
+                f = -f
+            if f == 0.0 or abs(f) < FFB_DEADBAND:
                 if playing:
                     wheel.stop()
                     playing = False
             else:
                 left = f > 0
                 level = round(FFB_MIN_LEVEL + (127 - FFB_MIN_LEVEL) * abs(f))
-                now = time.time()
+                now = time.monotonic()
                 if not playing or left != last_left:
                     wheel.upload_push(left, level)
                     wheel.play()
@@ -567,9 +658,21 @@ def ffb_worker(wheel, state, stop_event):
                     last_play = now
                 playing, last_left, last_level = True, left, level
             extra.step()
+            errors = 0
         except Exception as e:
-            print("Error sending force to the wheel:", repr(e))
-        time.sleep(0.02)                       # at most ~50 updates a second
+            errors += 1
+            if errors >= USB_RETRIES:
+                print("Force feedback switched OFF after repeated errors:", repr(e),
+                      "\nSteering and pedals keep working. Restart the driver to get forces back.")
+                break
+            print(f"Error sending force to the wheel (attempt {errors}/{USB_RETRIES}):", repr(e))
+            # The failed command may or may not have arrived: assume the push is
+            # playing with unknown settings, so it gets re-uploaded or stopped.
+            playing, last_left = True, None
+            extra.mark_uncertain()
+            stop_event.wait(USB_RETRY_SECONDS)
+            continue
+        stop_event.wait(0.02)                  # at most ~50 updates a second
 
 
 # ================================================================ Testmenue
@@ -671,20 +774,54 @@ def test_menu():
             except usb.core.USBError as e:
                 print("  USB-Fehler:", e)
                 results.append((label, f"USB-Fehler: {e}"))
+                break  # do not start another effect after an uncertain USB state
     except (KeyboardInterrupt, EOFError):
         print("\nAbgebrochen.")
     finally:
-        try:
-            wheel.stop_all()
-            wheel.ffb_enable(False)
-        except Exception as e:
-            print("Konnte die Kraefte nicht abschalten:", e, "- Lenkrad ausstecken.")
+        wheel.shutdown()
         with open("wingman_effekte_ergebnis.txt", "w", encoding="utf-8-sig") as f:
             f.writelines(f"{label}: {answer}\n" for label, answer in results)
         print("\nErgebnisse gespeichert in wingman_effekte_ergebnis.txt")
 
 
 # ===================================================================== main
+def register_ffb_callback(device, callback, stop_event):
+    """pyvjoyffb 0.4 drops integer zero reports. Use its parser, but not its
+    truthiness filter. No changes are made to installed packages or DLLs."""
+    try:
+        installed = version("pyvjoyffb")
+    except PackageNotFoundError:
+        installed = None
+    if installed != "0.4":
+        # Other versions have not been audited for this adapter.
+        raise RuntimeError("Extended driver requires audited pyvjoyffb 0.4 "
+                           "(py -m pip install pyvjoyffb==0.4)")
+    sdk = device._sdk
+    helper_class = sdk.FFBCallback
+    if helper_class.vJoy_ffb_callback is not None:
+        raise RuntimeError("Unexpected existing vJoy callback helper")
+    helper = helper_class()
+
+    def receive(packet, userdata):
+        try:
+            parsed, report_type, device_id = helper_class._parse_ffb_packet(packet)
+            if parsed is not None and device_id in helper.callbacks:
+                helper.callbacks[device_id](parsed, report_type)
+        except Exception as exc:
+            print("vJoy callback error; disabling force feedback:", repr(exc))
+            # The callback owns no USB operations; the worker switches the forces off.
+            stop_event.set()
+
+    helper._internalcb = helper.internalcbtype(receive)
+    helper_class.vJoy_ffb_callback = helper
+    try:
+        device.ffb_register_callback(callback)
+    except Exception:
+        helper_class.vJoy_ffb_callback = None
+        raise
+    return helper
+
+
 def scale(value, in_min, in_max):
     """Map value in in_min..in_max to vJoy's 1..0x8000."""
     value = max(in_min, min(in_max, value))
@@ -704,7 +841,7 @@ def main():
 
     log = FfbLog(LOG_FFB_EVENTS)
     state = FfbState(log)
-    stop_event = threading.Event()
+    stop_event = threading.Event()       # stops force feedback only, not steering
     ffb_on = False
     worker = None
     try:
@@ -712,22 +849,37 @@ def main():
     except Exception as e:
         print("Could not check vJoy force feedback support:", e)
 
-    if ffb_on:
-        wheel.ffb_enable(True)
-        wheel.ffb_gain(127)
-        wheel.centring(CENTRING_STRENGTH)
-        j.ffb_register_callback(state.packet)
-        worker = threading.Thread(target=ffb_worker, args=(wheel, state, stop_event), daemon=True)
-        worker.start()
-        print("Force feedback: ON (game forces are passed to the wheel).")
-    else:
-        print("Force feedback: OFF - vJoy device has no FFB enabled. "
-              "Tick 'Enable Effects' in Configure vJoy to use it. The wheel keeps its own centring.")
-
-    print("Running. The wheel is now vJoy device", VJOY_DEVICE, "- press Ctrl+C to stop.")
+    callback_helper = None
+    ffb_attempted = False
     try:
+        if ffb_on:
+            # Register first: do not energize the wheel if callback setup fails.
+            callback_helper = register_ffb_callback(j, state.packet, stop_event)
+            ffb_attempted = True
+            wheel.ffb_enable(True)
+            wheel.ffb_gain(127)
+            wheel.centring(0)
+            worker = threading.Thread(target=ffb_worker,
+                                      args=(wheel, state, stop_event), daemon=False)
+            worker.start()
+            print("Force feedback: ON (game forces are passed to the wheel).")
+        else:
+            print("Force feedback: OFF - vJoy device has no FFB enabled. "
+                  "Tick 'Enable Effects' in Configure vJoy to use it. The wheel keeps its own centring.")
+
+        print("Running. The wheel is now vJoy device", VJOY_DEVICE, "- press Ctrl+C to stop.")
+        read_errors = 0
         while True:
-            p = wheel.read()
+            try:
+                p = wheel.read()
+                read_errors = 0
+            except usb.core.USBError as e:
+                read_errors += 1
+                if read_errors >= USB_RETRIES:
+                    print("Wheel no longer reachable over USB:", e)
+                    break
+                time.sleep(USB_RETRY_SECONDS)
+                continue
             if not p or p[0] != 0x03 or len(p) < 7:
                 continue
             steer = int.from_bytes(p[1:3], "little", signed=True)
@@ -748,14 +900,20 @@ def main():
         print("\nStopping...")
     finally:
         stop_event.set()
-        if worker:
-            worker.join(3)               # erst danach abschalten, sonst startet er Effekte neu
-        try:
-            wheel.stop_all()
-            wheel.centring(0)
-            wheel.ffb_enable(False)      # wheel goes back to its own built-in centring
-        except Exception as e:
-            print("Could not turn force feedback off:", e, "- unplug the wheel to be sure.")
+        state.changed.set()
+        if callback_helper is not None:
+            callback_helper.removeCallback(VJOY_DEVICE)
+        if worker is not None and worker.ident is not None:
+            # One USB writer at a time: never race cleanup against the worker.
+            # Transfers have finite timeouts; unplug if the USB stack hangs.
+            while worker.is_alive():
+                try:
+                    worker.join(0.5)
+                except KeyboardInterrupt:
+                    print("Waiting for worker to stop; unplug wheel if necessary.")
+        elif ffb_attempted:
+            wheel.shutdown()             # worker never ran, so nobody else does it
+        log.close()
         try:
             j.reset()
         except Exception:

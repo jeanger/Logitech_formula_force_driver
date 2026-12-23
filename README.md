@@ -52,6 +52,11 @@ Open **Configure vJoy** and set up **device 1**:
 
 Click **Apply**.
 
+Example with vJoy 2.2.2.0, including the additional effects used by `wingman_driver_plus.py`:
+*Beispiel mit vJoy 2.2.2.0, samt den zusätzlichen Effekten für `wingman_driver_plus.py`:*
+
+![Configure vJoy 2.2.2.0, device 1: axes X, Y, Z, 6 buttons, 0 POVs, effects enabled except Ramp, Inertia and Friction](Logitech_formula_force_driver/images/vjoy_2.2.2.0_config.png)
+
 ### 3. Install the Python libraries
 
 ```
@@ -101,6 +106,8 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 Friction, inertia, ramp and game-defined envelopes are not supported.
 
+This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB errors it switches only force feedback off; steering and pedals keep working. Offline tests (no wheel needed): `py test_wingman_driver_plus.py`.
+
 ### Settings of the extended version
 
 At the top of `wingman_driver_plus.py`. Save the file and restart the driver after a change.
@@ -120,6 +127,7 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 | `INVERT_FFB` | `False` | set `True` if constant forces push the wrong way (does not affect the spring) |
 | `RESPECT_DURATION` | `True` | end effects after the duration set by the game |
 | `VIBRATION_CHANGE` | `"play"` | how a running vibration is restarted after a change: `"play"`, `"stop"` or `"upload"` |
+| `ALLOW_MIDGAME_RESUME` | `False` | `True` = constant forces work again right after restarting the driver mid-game, without waiting for the game to restart the effect |
 | `LOG_FFB_EVENTS` | `100` | game FFB events per kind written to `wingman_ffb_log.txt` (0 = none) |
 | `DEBUG_FFB` | `False` | print every command sent to the wheel |
 
@@ -166,8 +174,10 @@ The packet formats of the new effects follow the Linux kernel's `iforce` driver 
 Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und Sägezahn sind am echten Lenkrad noch nicht bestätigt. Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
 
 1. `wingman_driver.py` beenden und den geführten Test starten: `py wingman_driver_plus.py test` (Auswahl zum Beispiel mit `test 4 9-13`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
-2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen.
+2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
+
+Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Fehlern in Folge schaltet sie nur das Force Feedback ab, Lenkung und Pedale laufen weiter. Tests ohne Lenkrad: `py test_wingman_driver_plus.py`.
 
 ### Einstellungen
 
@@ -188,6 +198,7 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 | `INVERT_FFB` | `False` | auf `True` setzen, wenn konstante Kräfte in die falsche Richtung drücken (gilt nicht für die Feder) |
 | `RESPECT_DURATION` | `True` | Effekte nach der vom Spiel gesetzten Dauer beenden |
 | `VIBRATION_CHANGE` | `"play"` | Art des Neustarts, wenn sich eine laufende Vibration ändert: `"play"`, `"stop"` oder `"upload"` |
+| `ALLOW_MIDGAME_RESUME` | `False` | `True` = konstante Kräfte wirken nach einem Treiber-Neustart mitten im Spiel sofort wieder, ohne auf einen neuen Startbefehl zu warten |
 | `LOG_FFB_EVENTS` | `100` | FFB-Ereignisse je Art, die in `wingman_ffb_log.txt` landen (0 = keine) |
 | `DEBUG_FFB` | `False` | jeden Befehl ans Lenkrad anzeigen |
 
