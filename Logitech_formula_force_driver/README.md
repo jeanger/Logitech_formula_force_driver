@@ -99,6 +99,8 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 Friction, inertia, ramp and game-defined envelopes are not supported.
 
+This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB errors it switches only force feedback off; steering and pedals keep working. Offline tests (no wheel needed): `py test_wingman_driver_plus.py`.
+
 ### Settings of the extended version
 
 At the top of `wingman_driver_plus.py`. Save the file and restart the driver after a change.
@@ -118,6 +120,7 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 | `INVERT_FFB` | `False` | set `True` if constant forces push the wrong way (does not affect the spring) |
 | `RESPECT_DURATION` | `True` | end effects after the duration set by the game |
 | `VIBRATION_CHANGE` | `"play"` | how a running vibration is restarted after a change: `"play"`, `"stop"` or `"upload"` |
+| `ALLOW_MIDGAME_RESUME` | `False` | `True` = constant forces work again right after restarting the driver mid-game, without waiting for the game to restart the effect |
 | `LOG_FFB_EVENTS` | `100` | game FFB events per kind written to `wingman_ffb_log.txt` (0 = none) |
 | `DEBUG_FFB` | `False` | print every command sent to the wheel |
 
@@ -167,6 +170,8 @@ Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn),
 2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen.
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
 
+Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Fehlern in Folge schaltet sie nur das Force Feedback ab, Lenkung und Pedale laufen weiter. Tests ohne Lenkrad: `py test_wingman_driver_plus.py`.
+
 ### Einstellungen
 
 Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei speichern und den Treiber neu starten.
@@ -186,6 +191,7 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 | `INVERT_FFB` | `False` | auf `True` setzen, wenn konstante Kräfte in die falsche Richtung drücken (gilt nicht für die Feder) |
 | `RESPECT_DURATION` | `True` | Effekte nach der vom Spiel gesetzten Dauer beenden |
 | `VIBRATION_CHANGE` | `"play"` | Art des Neustarts, wenn sich eine laufende Vibration ändert: `"play"`, `"stop"` oder `"upload"` |
+| `ALLOW_MIDGAME_RESUME` | `False` | `True` = konstante Kräfte wirken nach einem Treiber-Neustart mitten im Spiel sofort wieder, ohne auf einen neuen Startbefehl zu warten |
 | `LOG_FFB_EVENTS` | `100` | FFB-Ereignisse je Art, die in `wingman_ffb_log.txt` landen (0 = keine) |
 | `DEBUG_FFB` | `False` | jeden Befehl ans Lenkrad anzeigen |
 

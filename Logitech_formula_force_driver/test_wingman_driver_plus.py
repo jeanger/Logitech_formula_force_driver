@@ -1,0 +1,283 @@
+"""Offline regression tests; never open a real USB device or vJoy DLL."""
+import importlib.util
+import pathlib
+import sys
+import threading
+import types
+import unittest
+from unittest.mock import Mock, patch
+
+def load_driver():
+    path = pathlib.Path(__file__).with_name("wingman_driver_plus.py")
+    usb = types.ModuleType("usb")
+    usb.core = types.ModuleType("usb.core")
+    usb.util = types.ModuleType("usb.util")
+    usb.core.USBError = type("USBError", (Exception,), {})
+    usb.core.USBTimeoutError = type("USBTimeoutError", (usb.core.USBError,), {})
+    stubs = {"usb": usb, "usb.core": usb.core, "usb.util": usb.util,
+             "libusb_package": types.ModuleType("libusb_package"),
+             "pyvjoy": types.ModuleType("pyvjoy")}
+    spec = importlib.util.spec_from_file_location("driver_under_test", path)
+    driver = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, stubs):
+        spec.loader.exec_module(driver)
+    return driver
+
+d = load_driver()
+
+def effect(s, kind=1, gain=255, duration=1000, direction=8192, idx=1):
+    s.packet(dict(EffectBlockIndex=idx, EffectType=kind, Gain=gain,
+                  Duration=duration, DirX=direction, Polar=1), d.PT_EFFECT)
+
+def const(s, mag=10000, idx=1):
+    s.packet(dict(EffectBlockIndex=idx, Magnitude=mag), d.PT_CONST)
+
+def op(s, cmd=1, idx=1, loops=1):
+    s.packet(dict(EffectBlockIndex=idx, EffectOp=cmd, LoopCount=loops), d.PT_OP)
+
+def periodic(s, phase=0, idx=1):
+    s.packet(dict(EffectBlockIndex=idx, Magnitude=5000, Offset=0,
+                  Phase=phase, Period=60), d.PT_PERIOD)
+
+def condition(s, psat=10000, nsat=10000, idx=1):
+    s.packet(dict(EffectBlockIndex=idx, isY=0, PosCoeff=5000,
+                  NegCoeff=5000, CenterPointOffset=0, DeadBand=0,
+                  PosSatur=psat, NegSatur=nsat), d.PT_COND)
+
+class Regression(unittest.TestCase):
+    def setUp(self):
+        self.s = d.FfbState(d.FfbLog(0))
+
+    def test_zero_effect_gain(self):
+        effect(self.s, gain=0)
+        const(self.s)
+        op(self.s)
+        self.assertEqual(self.s.force(), 0)
+
+    def test_global_zero_gain(self):
+        effect(self.s)
+        const(self.s)
+        op(self.s)
+        self.assertAlmostEqual(self.s.force(), 1)
+        self.s.packet(0, d.PT_GAIN)
+        self.assertEqual(self.s.force(), 0)
+        self.assertFalse(self.s.actuators_active())
+
+    def test_parameter_update_not_start(self):
+        effect(self.s)
+        const(self.s)
+        self.assertEqual(self.s.force(), 0)
+        op(self.s)
+        self.assertAlmostEqual(self.s.force(), 1)
+
+    def test_no_resurrection_after_stop_all(self):
+        self.s.allow_implicit_start = True
+        effect(self.s)
+        const(self.s)
+        self.assertAlmostEqual(self.s.force(), 1)
+        self.s.packet(3, d.PT_CTRL)
+        const(self.s)
+        self.assertEqual(self.s.force(), 0)
+        const(self.s, idx=2)
+        self.assertEqual(self.s.force(), 0)
+
+    def test_pause_resume_excludes_pause_time(self):
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s)
+            const(self.s)
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.4):
+            self.s.packet(5, d.PT_CTRL)
+        with patch.object(d.time, "monotonic", return_value=20.0):
+            self.s.packet(6, d.PT_CTRL)
+            self.assertAlmostEqual(self.s.force(), 1)
+        with patch.object(d.time, "monotonic", return_value=20.7):
+            self.assertEqual(self.s.force(), 0)
+
+    def test_duration_45_seconds(self):
+        effect(self.s, duration=45000)
+        self.assertEqual(self.s.effects[1].duration, 45)
+
+    def test_disable_stops_base_damper_and_centring(self):
+        wheel = Mock()
+        x = d.ExtraEffects(wheel, self.s, 35, manage_centring=True)
+        x.step()
+        wheel.start_condition.assert_called_once()
+        self.s.packet(2, d.PT_CTRL)
+        x.next_update = 0
+        x.step()
+        wheel.stop.assert_called_with(d.DAMPER_SLOT[0])
+        wheel.centring.assert_called_with(0)
+
+    def test_disabled_does_not_start_base_damping(self):
+        wheel = Mock()
+        self.s.packet(2, d.PT_CTRL)
+        d.ExtraEffects(wheel, self.s, 35, manage_centring=True).step()
+        wheel.start_condition.assert_not_called()
+        wheel.centring.assert_called_once_with(0)
+
+    def test_zero_saturation(self):
+        effect(self.s, kind=d.ET_SPRING)
+        condition(self.s, psat=0, nsat=0)
+        op(self.s)
+        self.assertIsNone(self.s.condition(d.ET_SPRING, 1))
+
+    def test_one_side_saturation_zero(self):
+        effect(self.s, kind=d.ET_SPRING)
+        condition(self.s, psat=0)
+        op(self.s)
+        spec = self.s.condition(d.ET_SPRING, 1)
+        self.assertEqual((spec[0], spec[4]), (0, 0))
+
+    def test_zero_direction_periodic(self):
+        effect(self.s, kind=4, direction=0)
+        periodic(self.s)
+        op(self.s)
+        self.assertEqual(self.s.periodics(), {})
+
+    def test_explicit_phase_change(self):
+        wheel = Mock()
+        x = d.ExtraEffects(wheel, self.s)
+        effect(self.s, kind=4, duration=0)
+        periodic(self.s)
+        op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            x.step()
+        periodic(self.s, phase=9000)
+        with patch.object(d.time, "monotonic", return_value=10.3):
+            x.step()
+        self.assertEqual(wheel.change_periodic.call_args.args[3][2], 64)
+
+    def test_shutdown_continues_after_usb_error(self):
+        w = object.__new__(d.Wheel)
+        w.stop = Mock(side_effect=[OSError("USB"), None, None, None, None, None])
+        w.ffb_enable = Mock()
+        w.centring = Mock()
+        self.assertFalse(w.shutdown())
+        self.assertEqual(w.stop.call_count, 6)
+        w.centring.assert_called_once_with(0)
+        self.assertEqual(w.ffb_enable.call_count, 2)
+
+    def test_worker_stops_on_usb_error(self):
+        effect(self.s)
+        const(self.s)
+        op(self.s)
+        w = Mock()
+        w.upload_push.side_effect = OSError("USB")
+        stop = threading.Event()
+        th = threading.Thread(target=d.ffb_worker, args=(w,self.s,stop), daemon=True)
+        th.start()
+        th.join(1)
+        self.assertFalse(th.is_alive())
+        self.assertTrue(stop.is_set())
+        self.assertEqual(w.upload_push.call_count, d.USB_RETRIES)
+        w.shutdown.assert_called_once()
+
+    def run_worker(self, w, seconds=0.3):
+        stop = threading.Event()
+        th = threading.Thread(target=d.ffb_worker, args=(w, self.s, stop), daemon=True)
+        th.start()
+        th.join(seconds)
+        alive = th.is_alive()
+        stop.set()
+        th.join(2)
+        self.assertFalse(th.is_alive())
+        return alive
+
+    def test_worker_survives_single_usb_error(self):
+        effect(self.s, duration=0)
+        const(self.s)
+        op(self.s)
+        w = Mock()
+        w.upload_push.side_effect = [OSError("USB")] + [None] * 50
+        self.assertTrue(self.run_worker(w))
+        self.assertEqual(w.upload_push.call_count, 2)
+        w.play.assert_called_with()
+
+    def test_push_is_stopped_if_error_hits_the_stop(self):
+        effect(self.s, duration=100)
+        const(self.s)
+        op(self.s)
+        w = Mock()
+        w.stop.side_effect = [OSError("USB")] + [None] * 50
+        self.assertTrue(self.run_worker(w, 0.5))
+        self.assertGreaterEqual(w.stop.call_count, 2)
+
+    def test_reset_enables_actuators(self):
+        self.s.packet(2, d.PT_CTRL)
+        self.s.packet(4, d.PT_CTRL)
+        effect(self.s)
+        const(self.s)
+        op(self.s)
+        self.assertTrue(self.s.actuators_active())
+        self.assertAlmostEqual(self.s.force(), 1)
+
+    def run_main(self, wheel, j):
+        with patch.object(d, "Wheel", return_value=wheel), \
+             patch.object(d.pyvjoy, "VJoyDevice", return_value=j, create=True), \
+             patch.object(d, "register_ffb_callback", return_value=Mock()), \
+             patch.object(d, "LOG_FFB_EVENTS", 0), patch.object(sys, "argv", ["driver"]):
+            d.main()
+
+    def test_steering_continues_without_force_feedback(self):
+        wheel, j = Mock(), Mock()
+        wheel.start_condition.side_effect = OSError("USB")      # every force command fails
+        def reports():
+            while not wheel.shutdown.called:                    # wait until FFB has given up
+                d.time.sleep(0.01)
+                yield None
+            for _ in range(3):
+                yield bytes([3, 0, 0, 255, 255, 0, 0])
+            raise KeyboardInterrupt
+        wheel.read.side_effect = reports()
+        self.run_main(wheel, j)
+        self.assertEqual(j.update.call_count, 3)
+        wheel.shutdown.assert_called_once()
+
+    def test_read_error_is_retried(self):
+        wheel, j = Mock(), Mock()
+        report = bytes([3, 0, 0, 255, 255, 0, 0])
+        wheel.read.side_effect = [d.usb.core.USBError("x"), report, d.usb.core.USBError("x"),
+                                  report, KeyboardInterrupt]
+        self.run_main(wheel, j)
+        self.assertEqual(j.update.call_count, 2)
+
+    def test_unplugged_wheel_ends_driver(self):
+        wheel, j = Mock(), Mock()
+        wheel.read.side_effect = d.usb.core.USBError("gone")
+        self.run_main(wheel, j)
+        self.assertEqual(wheel.read.call_count, d.USB_RETRIES)
+        wheel.shutdown.assert_called_once()
+
+    def test_callback_delivers_zero_report(self):
+        class Helper:
+            vJoy_ffb_callback = None
+            internalcbtype = staticmethod(lambda func: func)
+            def __init__(self): self.callbacks = {}
+            @staticmethod
+            def _parse_ffb_packet(packet): return (0, d.PT_GAIN, 1)
+        class Device:
+            _sdk = types.SimpleNamespace(FFBCallback=Helper)
+            def ffb_register_callback(self, callback):
+                Helper.vJoy_ffb_callback.callbacks[1] = callback
+        with patch.object(d, "version", return_value="0.4"):
+            h = d.register_ffb_callback(Device(), self.s.packet, threading.Event())
+            h._internalcb(None,None)
+        self.assertEqual(self.s.device_gain, 0)
+
+    def test_startup_error_still_shuts_down(self):
+        wheel = Mock()
+        wheel.ffb_gain.side_effect = OSError("USB")
+        j = Mock()
+        helper = Mock()
+        with patch.object(d, "Wheel", return_value=wheel), \
+             patch.object(d.pyvjoy, "VJoyDevice", return_value=j, create=True), \
+             patch.object(d, "register_ffb_callback", return_value=helper), \
+             patch.object(d, "LOG_FFB_EVENTS", 0), patch.object(sys, "argv", ["driver"]):
+            with self.assertRaises(OSError):
+                d.main()
+        wheel.shutdown.assert_called_once()
+        helper.removeCallback.assert_called_once_with(d.VJOY_DEVICE)
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
