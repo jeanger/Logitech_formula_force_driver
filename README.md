@@ -7,6 +7,13 @@ It works as a small Python program that talks to the wheel directly over USB and
 
 > Not the **Formula Force GP** – that is a different model (`046D:C293`) with a different protocol.
 
+## Technical documentation / Technische Dokumentation
+
+- [I-Force protocol and driver architecture (English)](docs/IFORCE_PROTOCOL.md)
+- [I-Force-Protokoll und Treiberarchitektur (Deutsch)](docs/IFORCE_PROTOCOL_DE.md)
+
+With `DEBUG_FFB = True`, the extended driver logs outgoing commands and changed incoming status packets. The Linux-derived status interpretation is diagnostic only. / Im Debug-Modus protokolliert der erweiterte Treiber gesendete Befehle und geänderte Statuspakete.
+
 ## What works
 
 | | |
@@ -60,7 +67,7 @@ Example with vJoy 2.2.2.0, including the additional effects used by `wingman_dri
 ### 3. Install the Python libraries
 
 ```
-py -m pip install pyusb libusb-package pyvjoyffb
+py -m pip install pyusb libusb-package pyvjoyffb==0.4
 ```
 
 (`pyvjoyffb` is imported as `pyvjoy`.)
@@ -106,7 +113,7 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 Friction, inertia, ramp and game-defined envelopes are not supported.
 
-This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py test_wingman_driver_plus.py`.
+This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (37 tests).
 
 ### Settings of the extended version
 
@@ -116,8 +123,8 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 |---|---|---|
 | `VJOY_DEVICE` | `1` | vJoy device number to feed |
 | `PEDAL_MODE` | `"separate"` | `"separate"` = accelerator on Y, brake on Z; `"combined"` = both on Y |
-| `CENTRING_STRENGTH` | `30` | wheel's own centring spring, always on, 0-127 (0 = off). Higher = firmer centre |
-| `BASE_DAMPER` | `35` | constant damping, 0-100 (0 = off). Higher = less swinging around the centre, but heavier steering |
+| `CENTRING_STRENGTH` | `30` | wheel's own centring spring while actuators are active, 0-127 (0 = off). Higher = firmer centre |
+| `BASE_DAMPER` | `35` | base damping while actuators are active, 0-100 (0 = off). Higher = less swinging around the centre, but heavier steering |
 | `SPRING_STRENGTH` | `0.5` | strength of spring effects from the game, 0.0-1.0 |
 | `DAMPER_STRENGTH` | `0.5` | strength of damper effects from the game, 0.0-1.0 |
 | `VIBRATION_STRENGTH` | `0.5` | strength of vibration effects from the game, 0.0-1.0 |
@@ -129,7 +136,7 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 | `VIBRATION_CHANGE` | `"play"` | how a running vibration is restarted after a change: `"play"`, `"stop"` or `"upload"` |
 | `ALLOW_MIDGAME_RESUME` | `False` | `True` = constant forces work again right after restarting the driver mid-game, without waiting for the game to restart the effect |
 | `LOG_FFB_EVENTS` | `100` | game FFB events per kind written to `wingman_ffb_log.txt` (0 = none) |
-| `DEBUG_FFB` | `False` | print every command sent to the wheel |
+| `DEBUG_FFB` | `False` | log outgoing commands and changed incoming status packets |
 
 **Tuning** - change one thing at a time:
 
@@ -177,7 +184,7 @@ Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn),
 2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
 
-Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Fehlern in Folge schaltet sie nur das Force Feedback ab, Lenkung und Pedale laufen weiter. Tests ohne Lenkrad: `py test_wingman_driver_plus.py`.
+Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Ausgabefehlern schaltet sie das Force Feedback ab; Lenkung und Pedale funktionieren weiter, solange die USB-Eingabe verfügbar bleibt. Bei wiederholten Lesefehlern (z. B. abgezogenem Lenkrad) endet der Treiber. Tests ohne Lenkrad: `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (37 Tests).
 
 ### Einstellungen
 
@@ -187,8 +194,8 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 |---|---|---|
 | `VJOY_DEVICE` | `1` | Nummer des vJoy-Geräts |
 | `PEDAL_MODE` | `"separate"` | `"separate"` = Gas auf Y, Bremse auf Z; `"combined"` = beide auf Y |
-| `CENTRING_STRENGTH` | `30` | eigene Zentrierfeder des Lenkrads, immer aktiv, 0-127 (0 = aus). Höher = festere Mitte |
-| `BASE_DAMPER` | `35` | ständige Grunddämpfung, 0-100 (0 = aus). Höher = weniger Pendeln um die Mitte, aber zähere Lenkung |
+| `CENTRING_STRENGTH` | `30` | eigene Zentrierfeder bei aktiven Aktuatoren, 0-127 (0 = aus). Höher = festere Mitte |
+| `BASE_DAMPER` | `35` | Grunddämpfung bei aktiven Aktuatoren, 0-100 (0 = aus). Höher = weniger Pendeln um die Mitte, aber zähere Lenkung |
 | `SPRING_STRENGTH` | `0.5` | Stärke der Federeffekte aus dem Spiel, 0.0-1.0 |
 | `DAMPER_STRENGTH` | `0.5` | Stärke der Dämpfereffekte aus dem Spiel, 0.0-1.0 |
 | `VIBRATION_STRENGTH` | `0.5` | Stärke der Vibrationen aus dem Spiel, 0.0-1.0 |
@@ -200,7 +207,7 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 | `VIBRATION_CHANGE` | `"play"` | Art des Neustarts, wenn sich eine laufende Vibration ändert: `"play"`, `"stop"` oder `"upload"` |
 | `ALLOW_MIDGAME_RESUME` | `False` | `True` = konstante Kräfte wirken nach einem Treiber-Neustart mitten im Spiel sofort wieder, ohne auf einen neuen Startbefehl zu warten |
 | `LOG_FFB_EVENTS` | `100` | FFB-Ereignisse je Art, die in `wingman_ffb_log.txt` landen (0 = keine) |
-| `DEBUG_FFB` | `False` | jeden Befehl ans Lenkrad anzeigen |
+| `DEBUG_FFB` | `False` | gesendete Befehle und geänderte Statuspakete anzeigen |
 
 **Feinabstimmung** - immer nur eine Sache auf einmal ändern:
 
@@ -253,13 +260,13 @@ All need the wheel on WinUSB and `pyusb` + `libusb-package`. Close `wingman_driv
 | Script | Purpose |
 |---|---|
 | `wingman_test.py` | Guided read-only test: prompts you to move each control and reports which bytes change. `py wingman_test.py paddles` tests just the paddles. |
-| `wingman_monitor.py` | Live read-only view of everything the wheel sends, with changed bytes marked. |
+| `wingman_monitor.py` | Read-only I-Force packet monitor (changed bytes + status interpretation; `--all` also shows duplicates). Close the driver first. |
 | `wingman_ffb_test.py` | Menu-driven force-feedback test: centring spring, left/right pushes, direction sweep and strength test. **The wheel can move on its own – hold it lightly.** |
 | `vjoy_ffb_tester.py` | Acts like a game: sends constant forces to the vJoy device so you can check game → vJoy → driver → wheel. Run it *with* `wingman_driver.py` running. Needs `py -m pip install pysdl2 pysdl2-dll`. |
 
 ## Protocol notes
 
-The wheel uses Immersion's **I-Force** protocol. The Linux kernel's `iforce` driver and its protocol notes were the starting point; the details below were confirmed on real hardware.
+The wheel uses Immersion's **I-Force** protocol. The Linux kernel's `iforce` driver and its protocol notes were the starting point; see the linked technical documentation for the distinction between code-derived, reported hardware-confirmed and unverified details.
 
 **Input** (interrupt IN, packet type `0x03`):
 
@@ -270,7 +277,7 @@ The wheel uses Immersion's **I-Force** protocol. The Linux kernel's `iforce` dri
 | 3 | accelerator, 255 released → 0 fully pressed |
 | 4 | brake, 255 released → 0 fully pressed |
 | 6 | buttons: `01` left paddle, `02` right paddle, `04` top left, `08` top right, `10` bottom left, `20` bottom right |
-| 7 | always `f0` (no hat) |
+| 7 | `f0` reportedly observed (no hat); ignored by the Python driver |
 
 **Start-up:** vendor control IN requests `'O'`, `'M'`, `'P'`, `'B'`, `'N'` (as the Linux driver does). The wheel answers with vendor 046D, product C291, 200 bytes of effect memory and 10 effect slots.
 
@@ -278,7 +285,7 @@ The wheel uses Immersion's **I-Force** protocol. The Linux kernel's `iforce` dri
 
 | Command | Data | Effect |
 |---|---|---|
-| `42` | `04` / `01` | enable FF (disables the wheel's own centring) / disable |
+| `42` | `04` / `01` | enable FF (centring configured separately) / disable |
 | `43` | gain 0–127 | overall gain |
 | `40` | `04 01`, `03 <0–127>`, `04 01` | built-in centring spring strength |
 | `03` | addr lo, addr hi, level | magnitude block |
@@ -289,9 +296,9 @@ The wheel uses Immersion's **I-Force** protocol. The Linux kernel's `iforce` dri
 Findings from testing:
 
 - **Direction byte:** `40` (90°) pushes **left**, `C0` (270°) pushes **right**; `00` and `80` do nothing on a wheel.
-- **Strength is set by the envelope levels**, not the magnitude block. With envelope levels of 0 there is no force at all; below about 30–35 the push is too weak to overcome the wheel's friction.
-- **Duration `FFFF` does not work** – use a finite duration (the driver uses 10 s and restarts the effect while a force is held).
-- Status packets `02 07 80 xx` / `02 07 00 xx` report effect slot 0 playing / stopped.
+- **In reported constant-force tests, strength was set by the envelope levels**, with the magnitude block fixed at full. With envelope levels of 0 there is no force at all; below about 30–35 the push is too weak to overcome the wheel's friction.
+- **Duration `FFFF` reportedly did not work** – use a finite duration (the driver uses 10 s and restarts the effect while a force is held).
+- According to Linux I-Force decoding, status packets `02 07 80 xx` / `02 07 00 xx` indicate effect slot 0 playing / stopped. Further real-wheel validation is needed.
 
 ## Known issues
 
