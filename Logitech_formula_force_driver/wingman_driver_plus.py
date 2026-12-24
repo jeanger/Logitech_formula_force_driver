@@ -740,6 +740,75 @@ def test_menu():
         time.sleep(4)
         wheel.stop(SPRING_SLOT[0])
 
+    def spring_change_variant(mode):
+        """Compare with test 13: same coefficients and timing, different update."""
+        weak = (20, 20, 0, 0, 20, 20)
+        strong = (80, 80, 0, 0, 80, 80)
+        wheel.start_condition(SPRING_SLOT, 0x40, weak)
+        try:
+            time.sleep(4)
+            if mode == "parameters":
+                # Does the firmware adopt new coefficients without replay?
+                wheel.set_condition(SPRING_SLOT, *strong)
+            elif mode == "stop":
+                wheel.set_condition(SPRING_SLOT, *strong)
+                wheel.stop(SPRING_SLOT[0])
+                wheel.play(SPRING_SLOT[0])
+            elif mode == "upload":
+                wheel.start_condition(SPRING_SLOT, 0x40, strong)
+            else:
+                raise ValueError(f"Unknown spring update mode: {mode}")
+            time.sleep(4)
+        finally:
+            wheel.stop(SPRING_SLOT[0])
+
+    def status_test():
+        """Sample raw status before, during and after a modest vibration.
+
+        Linux I-Force interpretation only: do not use status to control the
+        motor or infer a per-command acknowledgement. No additional reader
+        operates concurrently with this menu.
+        """
+        start = time.monotonic()
+        sid = p1[0]
+        counts = {}
+        with open("wingman_status_test.txt", "w", encoding="utf-8-sig") as f:
+            f.write(f"Status test: slot {sid}, sine 5 Hz, level 35, 2 s active\n")
+            f.write("Elapsed(s) phase raw USB packet [Linux interpretation]\n")
+
+            def sample(phase, seconds):
+                counts[phase] = [0, 0, 0]  # status packets, target playing, target stopped
+                f.write(f"# {time.monotonic() - start:.3f}s: {phase}\n")
+                deadline = time.monotonic() + seconds
+                while time.monotonic() < deadline:
+                    packet = wheel.read()
+                    if not packet or packet[0] != 0x02:
+                        continue
+                    counts[phase][0] += 1
+                    decoded = ""
+                    if len(packet) >= 3:
+                        effect = packet[2] & 0x7f
+                        playing = bool(packet[2] & 0x80)
+                        decoded = f" flags=0x{packet[1]:02x} slot={effect} playing={int(playing)}"
+                        if effect == sid:
+                            counts[phase][1 if playing else 2] += 1
+                    f.write(f"{time.monotonic() - start:.3f} {phase} {packet.hex(' ')}{decoded}\n")
+                total, playing, stopped = counts[phase]
+                f.write(f"# {phase}: {total} status packets; target slot: {playing} playing, {stopped} stopped\n")
+                f.flush()
+                print(f"  {phase}: {total} status packets; slot {sid}: {playing} playing, {stopped} stopped")
+
+            sample("before", 0.6)
+            try:
+                f.write(f"# {time.monotonic() - start:.3f}s: START slot {sid}\n")
+                wheel.start_periodic(p1, 0x22, True, (35, 0, 0, 200))
+                sample("during", 2.0)
+            finally:
+                f.write(f"# {time.monotonic() - start:.3f}s: STOP slot {sid}\n")
+                wheel.stop(sid)
+            sample("after", 0.8)
+        print("  Statusmitschnitt gespeichert in wingman_status_test.txt")
+
     def condition(slot, kind, k):
         wheel.start_condition(slot, kind, (k, k, 0, 0, k, k))
         time.sleep(6)
@@ -767,6 +836,13 @@ def test_menu():
         ("Variante C (upload), 3 s: Wird die Vibration nach der Haelfte staerker?", lambda: level_change("upload")),
         ("Vibration schwillt 4 s lang an: Gleichmaessig oder ruckelig?", swell),
         ("Feder, 8 s: Lenkrad bewegen. Wird sie nach der Haelfte staerker?", spring_change),
+        ("Vibration Dreieck (10 pro Sekunde, 2 s)", lambda: vibration(0x21, 100)),
+        ("Vibration Saegezahn aufwaerts (10 pro Sekunde, 2 s)", lambda: vibration(0x23, 100)),
+        ("Vibration Saegezahn abwaerts (10 pro Sekunde, 2 s)", lambda: vibration(0x24, 100)),
+        ("Feder nur Parameter, 8 s: Wird sie staerker ohne Lenkloch?", lambda: spring_change_variant("parameters")),
+        ("Feder Stop/Play, 8 s: Wird sie staerker? Lenkloch?", lambda: spring_change_variant("stop")),
+        ("Feder komplett neu laden, 8 s: Wird sie staerker? Lenkloch?", lambda: spring_change_variant("upload")),
+        ("Statusmitschnitt: 0.6 s vorher, 2 s Sinus, 0.8 s danach", status_test),
     ]
     print("\nVORSICHT: Das Lenkrad bewegt sich von selbst. Locker festhalten,"
           "\nFinger und Kabel weg von den Speichen. Strg+C bricht ab.\n")
