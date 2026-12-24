@@ -387,6 +387,249 @@ class Regression(unittest.TestCase):
         wheel.shutdown.assert_called_once()
         helper.removeCallback.assert_called_once_with(d.VJOY_DEVICE)
 
+class ConditionTests(unittest.TestCase):
+    """Spring/damper throttling and base damping."""
+    def setUp(self):
+        self.s = d.FfbState(d.FfbLog(0))
+        self.wheel = Mock()
+        self.clock = 10.0
+        p = patch.object(d.time, "monotonic", side_effect=lambda: self.clock)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def cond(self, pos, neg, psat=10000, nsat=10000, dead=0, center=0, idx=1):
+        self.s.packet(dict(EffectBlockIndex=idx, isY=0, PosCoeff=pos, NegCoeff=neg,
+                           CenterPointOffset=center, DeadBand=dead,
+                           PosSatur=psat, NegSatur=nsat), d.PT_COND)
+
+    def start(self, kind, base=0, **kw):
+        effect(self.s, kind=kind, duration=0)
+        self.cond(**kw)
+        op(self.s)
+        x = d.ExtraEffects(self.wheel, self.s, base)
+        x.step()
+        return x
+
+    def step(self, x, clock):
+        self.clock = clock
+        x.next_update = 0
+        x.step()
+
+    def damper(self, **kw):
+        self.start(d.ET_DAMPER, base=35, **kw)
+        return self.wheel.start_condition.call_args.args[2]
+
+    def ramp(self):
+        """Spring coefficient changes every 10 ms for one second."""
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        for n in range(1, 101):
+            self.clock = 10.0 + n / 100
+            self.cond(4000 + 50 * n, 4000 + 50 * n)
+            x.step()
+        return self.wheel.change_condition.call_count
+
+    def test_spring_ramp_is_throttled(self):
+        self.assertLessEqual(self.ramp(), 2)
+
+    def test_throttle_can_be_switched_off(self):
+        with patch.object(d, "CONDITION_CHANGE_SECONDS", 0):
+            self.assertGreater(self.ramp(), 5)
+
+    def test_big_change_waits_then_uses_latest_value(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        self.cond(8000, 8000)
+        self.step(x, 10.1)
+        self.wheel.change_condition.assert_not_called()
+        self.cond(10000, 10000)
+        self.step(x, 10.6)
+        self.wheel.change_condition.assert_called_once_with(d.SPRING_SLOT, (50, 50, 0, 0, 50, 50))
+
+    def test_small_change_comes_with_refresh(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        self.cond(4400, 4400)
+        self.step(x, 12.0)
+        self.wheel.change_condition.assert_not_called()
+        self.step(x, 10.1 + d.REFRESH_SECONDS)
+        self.wheel.change_condition.assert_called_once_with(d.SPRING_SLOT, (22, 22, 0, 0, 50, 50))
+
+    def test_spring_stop_and_zero_gain_are_not_delayed(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        op(self.s, cmd=3)
+        self.step(x, 10.06)
+        self.wheel.stop.assert_called_once_with(d.SPRING_SLOT[0])
+        op(self.s)
+        self.step(x, 10.12)
+        self.assertEqual(self.wheel.start_condition.call_count, 2)
+        self.s.packet(0, d.PT_GAIN)
+        self.step(x, 10.18)
+        self.assertEqual(self.wheel.stop.call_count, 2)
+
+    def test_base_damper_survives_low_saturation(self):
+        self.assertEqual(self.damper(pos=10000, neg=10000, psat=1000, nsat=1000),
+                         (35, 35, 0, 0, 35, 35))
+
+    def test_base_damper_is_applied_per_side(self):
+        self.assertEqual(self.damper(pos=10000, neg=2000), (50, 35, 0, 0, 50, 35))
+
+    def test_strong_game_damper_is_unchanged(self):
+        self.assertEqual(self.damper(pos=10000, neg=10000, dead=8000, center=2000),
+                         (50, 50, 100, 800, 50, 50))
+
+    def test_one_sided_damper_with_deadband_or_centre_gives_base_only(self):
+        # Never the game's strength without the deadband/centre that belongs to it.
+        for name, kw in (("deadband", dict(dead=8000)), ("centre", dict(center=2000)),
+                         ("both", dict(dead=8000, center=-2000))):
+            for pos, neg in ((10000, 2000), (2000, 10000)):
+                with self.subTest(name, pos=pos):
+                    self.wheel.reset_mock()
+                    self.s.packet(4, d.PT_CTRL)
+                    self.assertEqual(self.damper(pos=pos, neg=neg, **kw), self.BASE)
+
+    # --- lifecycle: beginning and end of an effect are never throttled
+    BASE = (35, 35, 0, 0, 35, 35)
+    GAME = (50, 50, 0, 0, 50, 50)
+
+    def begin(self, kind, pos, idx=1, duration=0, sat=10000):
+        effect(self.s, kind=kind, duration=duration, idx=idx)
+        self.cond(pos, pos, sat, sat, idx=idx)
+        op(self.s, idx=idx)
+
+    def base_running(self):
+        """Base damping has just been sent, so any throttle would still be closed."""
+        x = d.ExtraEffects(self.wheel, self.s, 35)
+        x.step()
+        return x
+
+    def sent(self):
+        """Damper/spring parameters changed since the last call."""
+        out = [c.args[1] for c in self.wheel.change_condition.call_args_list]
+        self.wheel.change_condition.reset_mock()
+        return out
+
+    def test_game_damper_starts_and_ends_at_once_with_base_damping(self):
+        endings = {
+            "stop": lambda: op(self.s, cmd=3),
+            "stop all": lambda: self.s.packet(3, d.PT_CTRL),
+            "free": lambda: self.s.packet(1, d.PT_FREE),
+            "reset": lambda: self.s.packet(4, d.PT_CTRL),
+            "effect gain 0": lambda: effect(self.s, kind=d.ET_DAMPER, gain=0, duration=0),
+            "solo start of another effect": lambda: op(self.s, cmd=2, idx=2),
+        }
+        for name, end in endings.items():
+            with self.subTest(name):
+                self.wheel.reset_mock()
+                self.s = d.FfbState(d.FfbLog(0))
+                self.clock = 10.0
+                x = self.base_running()
+                self.begin(d.ET_DAMPER, 10000)
+                self.step(x, 10.05)
+                self.assertEqual(self.sent(), [self.GAME])
+                end()
+                self.step(x, 10.10)
+                self.assertEqual(self.sent(), [self.BASE])
+
+    def test_end_of_damper_close_to_base_is_not_left_to_the_refresh(self):
+        x = self.base_running()
+        self.begin(d.ET_DAMPER, 7600, sat=7600)
+        self.step(x, 10.05)
+        self.assertEqual(self.sent(), [(38, 38, 0, 0, 38, 38)])
+        op(self.s, cmd=3)
+        self.step(x, 10.10)
+        self.assertEqual(self.sent(), [self.BASE])
+
+    def test_250_ms_damper_is_played_and_ends_on_time(self):
+        x = self.base_running()
+        timeline = []
+        for n in range(1, 101):
+            self.clock = 10.0 + n / 100
+            if n == 10:
+                self.begin(d.ET_DAMPER, 10000, duration=250)
+            x.step()
+            timeline += [(n, p) for p in self.sent()]
+        self.assertEqual([p for _, p in timeline], [self.GAME, self.BASE])
+        self.assertLessEqual(timeline[0][0], 10 + 6)           # one 50 ms worker tick
+        self.assertLessEqual(timeline[1][0], 10 + 25 + 6)
+
+    def test_new_run_between_two_worker_ticks(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        op(self.s, cmd=3)
+        self.begin(d.ET_SPRING, 8000)
+        self.step(x, 10.05)
+        self.assertEqual(self.sent(), [(40, 40, 0, 0, 50, 50)])
+
+    def test_new_run_after_unpolled_expiry(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        effect(self.s, kind=d.ET_SPRING, duration=20)
+        self.clock = 10.04
+        self.begin(d.ET_SPRING, 8000)
+        self.step(x, 10.05)
+        self.assertEqual(self.sent(), [(40, 40, 0, 0, 50, 50)])
+
+    def test_remaining_effect_takes_over_at_once(self):
+        x = self.start(d.ET_SPRING, pos=8000, neg=8000)
+        self.begin(d.ET_SPRING, 4000, idx=2)
+        self.step(x, 10.05)
+        self.assertEqual(self.sent(), [])                      # weaker one changes nothing
+        op(self.s, cmd=3, idx=1)
+        self.step(x, 10.10)
+        self.assertEqual(self.sent(), [(20, 20, 0, 0, 50, 50)])
+
+    # --- ordinary parameter changes stay throttled
+    def test_start_on_running_effect_is_a_parameter_change(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        for n in range(1, 9):
+            self.cond(4000 + 500 * n, 4000 + 500 * n)
+            op(self.s)
+            self.step(x, 10.0 + 0.05 * n)
+        self.assertEqual(self.sent(), [])
+        self.step(x, 10.51)
+        self.assertEqual(self.sent(), [(40, 40, 0, 0, 50, 50)])
+
+    def test_change_of_strongest_running_effect_is_a_parameter_change(self):
+        x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+        self.begin(d.ET_SPRING, 3000, idx=2)
+        self.step(x, 10.05)
+        self.cond(8000, 8000, idx=2)
+        self.step(x, 10.10)
+        self.assertEqual(self.sent(), [])
+        self.step(x, 10.51)
+        self.assertEqual(self.sent(), [(40, 40, 0, 0, 50, 50)])
+
+    def test_spring_sign_change_is_immediate(self):
+        for new, want in (((-4000, -4000), (-20, -20)), ((-4000, 4000), (-20, 20)),
+                          ((4000, -400), (20, -2)), ((0, 4000), (0, 20))):
+            with self.subTest(new=new):
+                self.wheel.reset_mock()
+                self.s.packet(4, d.PT_CTRL)
+                self.clock = 10.0
+                x = self.start(d.ET_SPRING, pos=4000, neg=4000)
+                self.cond(*new)
+                self.step(x, 10.05)
+                self.assertEqual([p[:2] for p in self.sent()], [want])
+
+    def test_small_spring_sign_change_is_immediate(self):
+        x = self.start(d.ET_SPRING, pos=400, neg=400)
+        self.cond(-400, -400)
+        self.step(x, 10.05)
+        self.assertEqual([p[:2] for p in self.sent()], [(-2, -2)])
+
+
+class TestSelectionTests(unittest.TestCase):
+    def test_valid_selection(self):
+        self.assertEqual(d.parse_test_selection(["4", "9-13"], 20), {4, 9, 10, 11, 12, 13})
+        self.assertEqual(d.parse_test_selection([], 20), set(range(1, 21)))
+
+    def test_invalid_selection_never_touches_the_wheel(self):
+        for arg in ("16-14", "0", "21", "18-25", "abc", "4-", "-4"):
+            with self.subTest(arg=arg), patch.object(d, "Wheel") as wheel, \
+                 patch.object(d, "DEBUG_FFB", False), \
+                 patch.object(sys, "argv", ["driver", "test", arg]):
+                with self.assertRaises(SystemExit) as caught:
+                    d.test_menu()
+                self.assertIn(arg, str(caught.exception))
+                wheel.assert_not_called()
+
+
 class HardwareMenuTests(unittest.TestCase):
     """The added diagnostic paths are tested with mock wheel calls only."""
     def run_menu(self, selection, wheel, clock=None):
