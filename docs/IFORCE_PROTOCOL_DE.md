@@ -78,7 +78,7 @@ Der Treiber empfängt Statusmeldungen, verwendet sie aber nicht für die FFB-Ste
 | 3 | Hier nicht näher ausgewertet |
 | ab 4 | Ggf. Adressen aktualisierter Effektblöcke, je zwei Byte little-endian |
 
-Beispiele: `02 07 80` = Effektplatz 0 läuft, `02 07 00` = Platz 0 gestoppt, jeweils **nach Linux-Interpretation**. Der beobachtete Verlauf `03…09, 00` ist noch nicht sicher gedeutet. Ein solcher Status ist keine garantierte Bestätigung für jeden gesendeten USB-Befehl.
+Beispiele: `02 07 80` = Effektplatz 0 läuft, `02 07 00` = Platz 0 gestoppt, jeweils **nach Linux-Interpretation**. Der [Folgetest vom 24.12.2026](test-results/2026-12-24_E-UA2-followup.md#test-20-incoming-status--eingehender-status) zeigte die Plätze 0–9 zyklisch mit etwa 50 Meldungen pro Sekunde insgesamt und einer Meldung pro Platz etwa alle 200 ms. Für Platz 1 meldeten alle vier Stichproben vorher und alle vier danach inaktiv, alle zehn währenddessen aktiv. Das vierte Byte `e6` blieb nach STOP erhalten; vor START wechselten die Flags von `03` auf `07`. Die genaue Bedeutung ist weiterhin offen. Ein solcher Status ist keine garantierte Bestätigung für jeden gesendeten USB-Befehl.
 
 Der korrigierte Monitor maskiert kein Statusbyte mehr: insbesondere Änderungen im dritten Byte bleiben sichtbar. Identische Pakete werden standardmäßig unterdrückt; `--all` schaltet die Filterung ab.
 
@@ -144,10 +144,10 @@ Jeder USB-OUT-Befehl beginnt mit einem Codebyte, danach folgen die Daten. `40` b
 | --- | --- | --- |
 | `00` | Konstante Kraft (Druck) | ja |
 | `20` | Vibration Rechteck | ja |
-| `21` | Vibration Dreieck | noch nicht |
+| `21` | Vibration Dreieck | spürbar |
 | `22` | Vibration Sinus | ja |
-| `23` | Vibration Sägezahn aufwärts | noch nicht |
-| `24` | Vibration Sägezahn abwärts | noch nicht |
+| `23` | Vibration Sägezahn aufwärts | spürbar |
+| `24` | Vibration Sägezahn abwärts | spürbar |
 | `40` | Feder | ja |
 | `41` | Dämpfer | ja |
 
@@ -321,12 +321,13 @@ py -m unittest -v test_wingman_driver_plus test_wingman_monitor
 
 Monitor und Hardwaretest nicht gleichzeitig mit dem laufenden Treiber starten. Der Monitor sendet keine I-Force-FFB-Befehle, richtet aber die USB-Konfiguration ein. Er zeigt alle geänderten Bytes und eine als Linux-Interpretation gekennzeichnete Statusdekodierung. `--all` zeigt auch identische Pakete. Im laufenden Treiber zeigt `DEBUG_FFB = True` die OUT-Befehle und geänderte eingehende Statuspakete (für Diagnose, nicht als Bestätigung oder Regelgröße). Debug-Ausgaben können das Timing beeinflussen.
 
-Die 37 Offline-Tests prüfen die Effektzustände, Gain, Pause, Ablauf, Wiederanlauf, Fehlerbehandlung und Statusmeldungsfilter ohne physische USB-Geräte. Der Hardwaretest kann das Lenkrad bewegen. Kein automatischer Regelkreis auf Basis der Statusmeldungen; eine solche Erweiterung erfordert zunächst echte Mitschnitte von START, STOP und Parameterupdates.
+Die 43 Offline-Tests (frühere 37 unter Windows bestanden; erweiterte Suite lokal mit simulierten Geräten bestanden) prüfen die Effektzustände, Gain, Pause, Ablauf, Wiederanlauf, Fehlerbehandlung und Statusmeldungsfilter ohne physische USB-Geräte. Der Hardwaretest kann das Lenkrad bewegen. Kein automatischer Regelkreis auf Basis der Statusmeldungen; die beobachteten START-/STOP-Meldungen bestätigen die diagnostische Dekodierung, aber weder einen Regelkreis noch garantierte Befehlsquittierungen.
 
 ## Noch offen
 
-- Dreieck und Sägezahn sind implementiert, aber laut bisherigen Testberichten noch nicht am Lenkrad verifiziert.
-- Byte 5 im Eingabepaket, die genaue Bedeutung aller Statusflags und Statusadressen sowie die Zuverlässigkeit der Playback-Statusmeldungen am konkreten E-UA2 bleiben zu prüfen.
+- Dreieck und beide Sägezahnformen erzeugten in Tests 14–16 eine spürbare Reaktion; keine messtechnische Bestätigung der Wellenform.
+- Byte 5 im Eingabepaket, die genaue Bedeutung aller Statusflags und Statusadressen sowie die allgemeine Zuverlässigkeit der Playback-Meldungen über den belegten Test mit Platz 1 hinaus bleiben zu prüfen.
+- Federupdates mit reinen Parametern, STOP/PLAY und vollständigem Upload wurden in Tests 17–19 verglichen. Reine Parameteränderung erhöhte den Widerstand, jedoch mit einem kurzzeitigen Lenkloch. Eine unterbrechungsfreie Aktualisierung ist nicht belegt; die Strategie im Spielbetrieb bleibt unverändert. Siehe [Folgetestbericht](test-results/2026-12-24_E-UA2-followup.md).
 - Die Codes gelten für das Modell mit USB-ID 046D:C291. Andere Lenkräder sind nicht geprüft.
 - Keine Unterstützung für Rampe, Trägheit, Reibung, vom Spiel gesetzte Hüllkurven und Startverzögerungen; keine vollständige DirectInput-FFB-Emulation.
 - Tatsächliche Updatefrequenz, Kräfte/Drehmoment und Timing am Gerät sind nicht vermessen.
