@@ -68,7 +68,7 @@ py -m pip install pyusb libusb-package pyvjoyffb
 ## Running
 
 ```
-py wingman_driver.py
+py wingman_driver_plus.py
 ```
 
 Leave the window open while you play; **Ctrl+C** stops it and hands the wheel back its own built-in centring.
