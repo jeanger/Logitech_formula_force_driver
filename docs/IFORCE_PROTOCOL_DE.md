@@ -26,7 +26,7 @@ flowchart TD
 
 Vor Monitor oder Hardwaretest beide Treibervarianten beenden; nicht gleichzeitig auf das USB-Gerät zugreifen. Der erweiterte Treiber benötigt `pyvjoyffb==0.4`, `pyusb` und `libusb-package`.
 
-**Evidenz:** Die Paketlayouts stammen aus dem Treibercode und dem Linux-I-Force-Treiber. Als Hardware-bestätigt markierte Effekte wurden laut Projekt-Testprotokollen am 22.12.2026 am echten E-UA2 getestet. Die Original-USB-Mitschnitte sind in dieser Dokumentation nicht enthalten. Andere Aussagen sind aus dem Code abgeleitet oder ausdrücklich als offen markiert. Offline-Tests ersetzen keinen Gerätetest.
+**Testgrundlage.** Die Paketlayouts folgen dem Python-Treiber und dem Linux-I-Force-Treiber. Die Berichte zu [Tests 1–13](test-results/2026-12-24_E-UA2.md) und [Tests 14–20](test-results/2026-12-24_E-UA2-followup.md) vom 24.12.2026 ergänzen die Beobachtungen vom 22.12.2026. Sie unterscheiden Konsolenausgaben, empfangene USB-Nutzdaten und subjektive Eindrücke. Offline-Tests allein belegen das Verhalten der Hardware nicht.
 
 Codes und Adressen stehen in Hexadezimal, sofern nicht anders angegeben. Mehrbytewerte werden little-endian übertragen: `10 27` entspricht `0x2710` = 10000 (dezimal). Byteindizes zählen ab 0 und schließen das erste Pakettypbyte ein.
 
@@ -340,6 +340,6 @@ Die 43 Offline-Tests (frühere 37 unter Windows bestanden; erweiterte Suite loka
 
 - [Aktueller erweiterter Treiber](../Logitech_formula_force_driver/wingman_driver_plus.py) und [Tests](../Logitech_formula_force_driver/test_wingman_driver_plus.py), [Monitor](../Logitech_formula_force_driver/wingman_monitor.py).
 - [Originalprojekt von PhilColbert](https://github.com/PhilColbert/Logitech_formula_force_driver).
-- Projekttestprotokolle vom 22.12.2026, wie in der README beschrieben (Hardwarebeobachtungen, keine separat beigefügten USB-Captures).
+- E-UA2-Hardwareberichte vom 24.12.2026, [Tests 1–13](test-results/2026-12-24_E-UA2.md) und [Tests 14–20](test-results/2026-12-24_E-UA2-followup.md).
 - [Linux iforce-ff.c](https://github.com/torvalds/linux/blob/master/drivers/input/joystick/iforce/iforce-ff.c), [iforce-packets.c](https://github.com/torvalds/linux/blob/master/drivers/input/joystick/iforce/iforce-packets.c) und [iforce.h](https://github.com/torvalds/linux/blob/master/drivers/input/joystick/iforce/iforce.h), Vojtech Pavlik / Johann Deneux und weitere Mitwirkende: Paketformate und Effekte. Linux-Quellcode GPL-2.0-or-later.
 - [vJoy (BrunnerInnovation)](https://github.com/BrunnerInnovation/vJoy) und [pyvjoyffb](https://pypi.org/project/pyvjoyffb/) 0.4: vJoy-FFB-Berichte und Schnittstelle.
