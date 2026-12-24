@@ -329,6 +329,19 @@ class Regression(unittest.TestCase):
         self.assertEqual(j.update.call_count, 3)
         wheel.shutdown.assert_called_once()
 
+    def test_debug_logs_status_transitions_without_forwarding_as_input(self):
+        wheel, j = Mock(), Mock()
+        report = bytes([3, 0, 0, 255, 255, 0, 0])
+        wheel.read.side_effect = [bytes.fromhex("02 07 80"),
+                                  bytes.fromhex("02 07 80"),
+                                  bytes.fromhex("02 07 00"), report,
+                                  KeyboardInterrupt]
+        with patch.object(d, "DEBUG_FFB", True), patch("builtins.print") as output:
+            self.run_main(wheel, j)
+        status_calls = [c.args for c in output.call_args_list if c.args and c.args[0] == "  <-"]
+        self.assertEqual(status_calls, [("  <-", "02 07 80"), ("  <-", "02 07 00")])
+        self.assertEqual(j.update.call_count, 1)
+
     def test_read_error_is_retried(self):
         wheel, j = Mock(), Mock()
         report = bytes([3, 0, 0, 255, 255, 0, 0])
