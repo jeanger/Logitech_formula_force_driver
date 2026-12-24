@@ -1,4 +1,3 @@
-[README.md](https://github.com/user-attachments/files/35830803/README.md)
 # Logitech WingMan Formula Force – Windows 10/11 driver (via vJoy)
 
 Gets the original **Logitech WingMan Formula Force** USB wheel (USB ID `046D:C291`) working on 64-bit Windows 10/11 – steering, pedals, buttons **and force feedback** – where Logitech's old XP-era drivers no longer install.
@@ -30,7 +29,7 @@ With `DEBUG_FFB = True`, the extended driver logs outgoing commands and changed 
 | Triangle / sawtooth (`wingman_driver_plus.py`) | ✅ Tactile response confirmed; waveform not measured |
 
 Reference game: **[Live for Speed (LFS)](https://www.lfs.net/)**, used for practical driving and force-feedback tests. On 2026-12-24 the Windows offline suite passed 37/37, all 13 hardware-menu tests produced a felt response, and the SDL/vJoy tester confirmed both constant-force directions. All seven follow-up tests (14–20) also ran on the E-UA2: triangle and both sawtooth codes produced tactile responses, spring updates were compared, and the reported playback bit matched START/STOP. See the [baseline](docs/test-results/2026-12-24_E-UA2.md) and [follow-up report](docs/test-results/2026-12-24_E-UA2-followup.md) for the observations and limitations.
-**Forza Horizon 6** sees the wheel and its controls, but does not send any force feedback to the vJoy device, so FFB does not work in that game.
+
 
 ## Requirements
 
@@ -77,11 +76,16 @@ py -m pip install pyusb libusb-package pyvjoyffb==0.4
 
 ## Running
 
-```
-py wingman_driver_plus.py
+If you cloned the repository or extracted its ZIP, open PowerShell in the folder containing this README. The Python scripts are one level deeper. Run the first command once per new terminal opened here.
+
+```powershell
+Set-Location .\Logitech_formula_force_driver
+py .\wingman_driver_plus.py
 ```
 
-Leave the window open while you play; **Ctrl+C** stops it and hands the wheel back its own built-in centring.
+If you downloaded only `wingman_driver_plus.py`, open PowerShell in its folder and run just the second command.
+
+Leave the window open while playing. **Ctrl+C** stops the driver. During shutdown the driver attempts to disable force feedback, stop its effects and set built-in centring to zero. If force persists after a USB error, disconnect the wheel’s power supply.
 
 Start the driver **before** the game where possible. (It also copes with being restarted while a game is running.)
 
@@ -110,7 +114,7 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 > Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Triangle and both sawtooth variants also produced tactile responses in tests 14–16; exact waveforms were not measured. The spring update can cause a brief soft spot; the runtime strategy has not changed.
 
-1. Close `wingman_driver.py`, then run the guided test: `py wingman_driver_plus.py test`. **The wheel can move on its own - hold it lightly.** Results are saved to `wingman_effekte_ergebnis.txt`. (Prompts are in German.)
+1. For the optional guided test, close the game and any running driver, then run `py wingman_driver_plus.py test`. **The wheel can move on its own - hold it lightly.** Results are saved to `wingman_effekte_ergebnis.txt`. (Prompts are in German.)
 2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.
 3. Run `py wingman_driver_plus.py` before starting the game.
 
@@ -181,9 +185,13 @@ The packet formats of the new effects follow the Linux kernel's `iforce` driver 
 
 ## Deutsch: Erweiterte Version `wingman_driver_plus.py` (experimentell)
 
+Öffne PowerShell im Ordner dieser README. Wechsle mit `Set-Location .\Logitech_formula_force_driver` in den Skriptordner. Wenn du nur `wingman_driver_plus.py` heruntergeladen hast, öffne PowerShell direkt dort. Starte den Treiber mit `py .\wingman_driver_plus.py`. Lass das Fenster beim Spielen offen.
+
+Beim Beenden mit **Strg+C** versucht der Treiber, das Force Feedback abzuschalten, seine Effekte zu stoppen und die Zentrierung auf null zu setzen. Bleibt nach einem USB-Fehler Kraft am Lenkrad, trenne dessen Stromversorgung.
+
 Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und beide Sägezahnvarianten haben am echten E-UA2 spürbar reagiert; die exakten Wellenformen wurden nicht vermessen. Federänderungen können kurzzeitig ein Lenkloch verursachen; die Strategie im Spielbetrieb bleibt unverändert. Alle 20 Hardwaretests wurden durchgeführt, siehe [Testberichte](docs/test-results/2026-12-24_E-UA2-followup.md). Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
 
-1. `wingman_driver.py` beenden und den geführten Test starten: `py wingman_driver_plus.py test` (Auswahl zum Beispiel mit `test 4 9-13` oder `test 14-20`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
+1. Für den optionalen Hardwaretest zuerst Spiel und laufenden Treiber beenden. Dann `py wingman_driver_plus.py test` ausführen (Auswahl zum Beispiel mit `test 4 9-13` oder `test 14-20`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
 2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
 
@@ -308,7 +316,7 @@ Findings from testing:
 - The right paddle on the test wheel was not detected at all by the wheel's electronics (hardware fault); it should appear as vJoy button 2 on a working wheel.
 - The original `wingman_driver.py` supports constant-force effects only. The experimental `wingman_driver_plus.py` also supports spring, damper and periodic effects (see the extended version section for hardware verification status).
 - Friction, inertia, ramp and game-defined envelopes are not supported by the extended driver.
-- No force feedback in Forza Horizon 6 (the game sends none to vJoy).
+- In one reported Forza Horizon 6 setup, the controls worked but vJoy received no force feedback. Other configurations remain unverified.
 
 ## Credits
 
