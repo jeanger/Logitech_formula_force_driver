@@ -59,7 +59,7 @@ FFB_MIN_LEVEL = 35          # weakest push level the wheel can feel (our test: 3
 FFB_DEADBAND = 0.02         # game forces below 2% are treated as zero
 INVERT_FFB = False          # set True if forces come out the wrong way in a game
 LOG_FFB_EVENTS = 100        # game FFB events PER KIND to write to wingman_ffb_log.txt (0 = none)
-DEBUG_FFB = False           # print every force command sent to the wheel
+DEBUG_FFB = False           # print outgoing force commands and changed incoming status packets
 
 # --- neu: Staerke der zusaetzlichen Effekte, 0.0 (aus) bis 1.0 (voll)
 VIBRATION_STRENGTH = 0.5
@@ -884,6 +884,7 @@ def main():
 
         print("Running. The wheel is now vJoy device", VJOY_DEVICE, "- press Ctrl+C to stop.")
         read_errors = 0
+        last_status = None
         while True:
             try:
                 p = wheel.read()
@@ -895,6 +896,9 @@ def main():
                     break
                 time.sleep(USB_RETRY_SECONDS)
                 continue
+            if DEBUG_FFB and p and p[0] == 0x02 and p != last_status:
+                print("  <-", p.hex(" "))
+                last_status = p
             if not p or p[0] != 0x03 or len(p) < 7:
                 continue
             steer = int.from_bytes(p[1:3], "little", signed=True)
