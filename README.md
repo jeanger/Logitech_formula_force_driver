@@ -1,5 +1,7 @@
 # Logitech WingMan Formula Force – Windows 10/11 driver (via vJoy)
 
+> **Experimental branch / Experimenteller Testbranch (2026-12-25).** This branch contains the second reviewed spring/damper patch. Its 64 offline tests passed locally; new runtime behaviour is untested on the actual wheel. The main README below describes the baseline. For changes, test instructions and limitations see [experimental condition updates (EN/DE)](docs/EXPERIMENTAL_CONDITION_UPDATES.md). / Der neue Stand ist noch nicht am echten Lenkrad geprüft. Die nachfolgende README beschreibt den Ausgangsstand. Änderungen und Anleitung stehen im verlinkten Dokument.
+
 Gets the original **Logitech WingMan Formula Force** USB wheel (USB ID `046D:C291`) working on 64-bit Windows 10/11 – steering, pedals, buttons **and force feedback** – where Logitech's old XP-era drivers no longer install.
 
 It works as a small Python program that talks to the wheel directly over USB and presents it to games as a **vJoy** virtual wheel. Force-feedback commands that games send to vJoy are translated into the wheel's own I-Force protocol.
