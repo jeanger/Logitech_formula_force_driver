@@ -94,6 +94,51 @@ class Regression(unittest.TestCase):
         with patch.object(d.time, "monotonic", return_value=20.7):
             self.assertEqual(self.s.force(), 0)
 
+    def test_expired_effect_cannot_be_revived_by_duration_update(self):
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s, duration=100)
+            const(self.s)
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.2):
+            self.assertEqual(self.s.force(), 0)
+            effect(self.s, duration=1000)
+            self.assertEqual(self.s.force(), 0)
+            op(self.s)
+            self.assertAlmostEqual(self.s.force(), 1)
+
+    def test_duration_update_after_expiry_without_worker_poll(self):
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s, duration=100)
+            const(self.s)
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.2):
+            effect(self.s, duration=0)
+            self.assertEqual(self.s.force(), 0)
+
+    def test_duration_update_while_paused(self):
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s, duration=1000)
+            const(self.s)
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.4):
+            self.s.packet(5, d.PT_CTRL)
+        with patch.object(d.time, "monotonic", return_value=20.0):
+            effect(self.s, duration=2000)
+            self.s.packet(6, d.PT_CTRL)
+            self.assertAlmostEqual(self.s.force(), 1)
+        with patch.object(d.time, "monotonic", return_value=21.7):
+            self.assertEqual(self.s.force(), 0)
+
+    def test_duration_shortening_ends_effect_immediately(self):
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s, duration=2000)
+            const(self.s)
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.5):
+            effect(self.s, duration=100)
+            effect(self.s, duration=2000)
+            self.assertEqual(self.s.force(), 0)
+
     def test_duration_45_seconds(self):
         effect(self.s, duration=45000)
         self.assertEqual(self.s.effects[1].duration, 45)
@@ -147,6 +192,56 @@ class Regression(unittest.TestCase):
         with patch.object(d.time, "monotonic", return_value=10.3):
             x.step()
         self.assertEqual(wheel.change_periodic.call_args.args[3][2], 64)
+
+    def test_periodic_explicit_restart_with_unchanged_parameters(self):
+        wheel = Mock()
+        x = d.ExtraEffects(wheel, self.s)
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s, kind=4, duration=0)
+            periodic(self.s, phase=9000)
+            op(self.s)
+            x.step()
+        with patch.object(d.time, "monotonic", return_value=10.2):
+            periodic(self.s, phase=9000)
+            x.step()
+            self.assertEqual(wheel.start_periodic.call_count, 1)
+            wheel.change_periodic.assert_not_called()
+        with patch.object(d.time, "monotonic", return_value=10.21):
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.3):
+            x.step()
+        self.assertEqual(wheel.start_periodic.call_count, 2)
+        self.assertEqual(wheel.start_periodic.call_args.args[3][2], 64)
+        wheel.stop.assert_called_once_with(d.PERIODIC_SLOTS[0][0])
+
+    def test_periodic_free_and_reuse_between_worker_ticks(self):
+        wheel = Mock()
+        x = d.ExtraEffects(wheel, self.s)
+        with patch.object(d.time, "monotonic", return_value=10.0):
+            effect(self.s, kind=4, duration=0)
+            periodic(self.s)
+            op(self.s)
+            x.step()
+            self.s.packet(1, d.PT_FREE)
+            effect(self.s, kind=4, duration=0)
+            periodic(self.s)
+            op(self.s)
+        with patch.object(d.time, "monotonic", return_value=10.1):
+            x.step()
+        self.assertEqual(wheel.start_periodic.call_count, 2)
+
+    def test_unexpected_worker_error_is_not_retried(self):
+        effect(self.s, duration=0)
+        const(self.s)
+        op(self.s)
+        wheel = Mock()
+        wheel.upload_push.side_effect = ValueError("invalid packet")
+        stop = threading.Event()
+        with self.assertRaises(ValueError):
+            d.ffb_worker(wheel, self.s, stop)
+        wheel.upload_push.assert_called_once()
+        self.assertTrue(stop.is_set())
+        wheel.shutdown.assert_called_once()
 
     def test_shutdown_continues_after_usb_error(self):
         w = object.__new__(d.Wheel)
