@@ -331,6 +331,10 @@ Die 37 Offline-Tests prüfen die Effektzustände, Gain, Pause, Ablauf, Wiederanl
 - Keine Unterstützung für Rampe, Trägheit, Reibung, vom Spiel gesetzte Hüllkurven und Startverzögerungen; keine vollständige DirectInput-FFB-Emulation.
 - Tatsächliche Updatefrequenz, Kräfte/Drehmoment und Timing am Gerät sind nicht vermessen.
 
+## Testprotokoll
+
+- [E-UA2-Testbericht vom 24.12.2026 (DE/EN)](test-results/2026-12-24_E-UA2.md): Windows-Regressionstests, Hardwarebeobachtungen, Referenzspiel Live for Speed und vJoy-Log.
+
 ## Quellen
 
 - [Aktueller erweiterter Treiber](../Logitech_formula_force_driver/wingman_driver_plus.py) und [Tests](../Logitech_formula_force_driver/test_wingman_driver_plus.py), [Monitor](../Logitech_formula_force_driver/wingman_monitor.py).
