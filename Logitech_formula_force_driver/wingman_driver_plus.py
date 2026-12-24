@@ -14,7 +14,10 @@ Am echten Lenkrad bestaetigt (Testmenue, 22.12.2026): Sinus, Rechteck, Feder,
 Daempfer, Vibration + konstante Kraft gleichzeitig. Eine laufende Vibration
 uebernimmt neue Werte NICHT von selbst, sie muss neu gestartet werden - alle drei
 Arten in Tests 9-11 klappen, ebenso die Aenderung einer laufenden Feder (Test 13).
-Erster Test in einem Spiel erfolgreich (vJoy 2.2.2.0). Noch offen: Dreieck, Saegezahn.
+Spieltest mit Live for Speed erfolgreich (vJoy 2.2.2.0).
+Am 24.12.2026 waren Dreieck und beide Saegezahnvarianten spuerbar (Tests 14-16).
+Die genauen Wellenformen wurden nicht gemessen. Bei Federupdates kann der
+Widerstand kurz nachlassen (Tests 13, 17-19). Siehe docs/test-results/.
 
 Reads the wheel over USB (WinUSB driver installed with Zadig) and feeds a
 vJoy virtual device that games can use. Constant-force effects that games
