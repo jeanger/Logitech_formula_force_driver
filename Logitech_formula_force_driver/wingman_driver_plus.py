@@ -329,6 +329,7 @@ class Effect:
         self.playing = False
         self.seen_op = False
         self.started = 0.0
+        self.start_id = 0          # generation of the last explicit START
         self.loops = 1             # None = endlos
 
     def active(self, now):
@@ -336,7 +337,9 @@ class Effect:
             return False
         if not RESPECT_DURATION or not self.seen_op or self.duration is None or self.loops is None:
             return True
-        return now - self.started < self.duration * self.loops
+        if now - self.started >= self.duration * self.loops:
+            self.playing = False   # expiry is final until the next START
+        return self.playing
 
 
 class FfbState:
@@ -346,6 +349,7 @@ class FfbState:
         self.changed = threading.Event()
         self.log = log
         self.effects = {}
+        self.start_id = 0          # never reuse a generation, even after FREE/RESET
         self.device_gain = 1.0
         self.enabled = True
         self.paused = False
@@ -413,12 +417,19 @@ class FfbState:
     def _effect_packet(self, e, data, reptype):
         get = lambda name, default=0: field(data, name, default=default)
         if reptype == PT_EFFECT:
+            # Check the old duration first, even if the worker has not polled
+            # this effect yet. While paused, elapsed effect time is frozen.
+            now = time.monotonic()
+            if self.paused and self.pause_started is not None:
+                now = max(self.pause_started, e.started)
+            e.active(now)
             e.kind = get("EffectType")
             e.dircomp = direction_component(data)
             g = get("Gain", 255)
             e.gain = clamp(g / 255.0, 0.0, 1.0)
             ms = get("Duration")
             e.duration = None if ms in (0, 0x7FFF, 0xFFFF) else ms / 1000.0
+            e.active(now)          # a shorter duration can end the effect now
         elif reptype == PT_CONST:
             e.magnitude = get("Magnitude")
             # If this program was restarted mid-game, it missed the game's one-off
@@ -442,6 +453,8 @@ class FfbState:
                         other.seen_op = True
                 e.playing = True
                 e.started = time.monotonic()
+                self.start_id += 1
+                e.start_id = self.start_id
                 n = get("LoopCount", 1)
                 e.loops = None if n >= 255 else max(1, n)
             else:
@@ -463,7 +476,7 @@ class FfbState:
             return clamp(total * self.device_gain, -1.0, 1.0)
 
     def periodics(self):
-        """{idx: (wave, left, (level, offset, phase, period))}, staerkste zuerst"""
+        """{idx: (wave, left, start_id, (level, offset, phase, period))}, staerkste zuerst"""
         out = []
         with self.lock:
             for idx, e in self._active():
@@ -476,7 +489,7 @@ class FfbState:
                     continue
                 level = round(VIBRATION_MIN_LEVEL + (127 - VIBRATION_MIN_LEVEL) * m)
                 left = (e.dircomp >= 0) != INVERT_FFB     # Richtung dreht nur das Vorzeichen
-                out.append((level, idx, (WAVES[e.kind], left,
+                out.append((level, idx, (WAVES[e.kind], left, e.start_id,
                             (level, round(clamp(offset / 10000.0, -1.0, 1.0) * k * 127),
                              int(phase * 256 / 36000) & 0xFF, clamp(period, 1, 0xFFFF)))))
         out.sort(key=lambda t: -t[0])
@@ -531,6 +544,8 @@ class ExtraEffects:
             return
         if old is None or old[0] is None or old[0][0] != spec[0]:
             self.sent[sid] = [None, now]          # bei USB-Fehler naechstes Mal neu starten
+            if old is not None and old[0] is not None:
+                self.wheel.stop(sid)             # explicit restart (or changed type)
             start()
             self.sent[sid] = [spec, now]
             return
@@ -590,11 +605,11 @@ class ExtraEffects:
             slot = self.slot_of[idx]
             self._sync(slot, None, None, None)
             del self.slot_of[idx]
-        for idx, (wave, left, params) in wanted.items():
+        for idx, (wave, left, start_id, params) in wanted.items():
             if idx not in self.slot_of:
                 self.slot_of[idx] = next(s for s in PERIODIC_SLOTS if s not in self.slot_of.values())
             slot = self.slot_of[idx]
-            self._sync(slot, ((wave, left), params),
+            self._sync(slot, ((wave, left, start_id), params),
                        lambda: self._start_vibration(slot, wave, left, params),
                        lambda: self._change_vibration(slot, wave, left, params),
                        self._vibration_due)
@@ -659,11 +674,11 @@ def ffb_loop(wheel, state, stop_event):
                 playing, last_left, last_level = True, left, level
             extra.step()
             errors = 0
-        except Exception as e:
+        except (usb.core.USBError, OSError) as e:
             errors += 1
             if errors >= USB_RETRIES:
                 print("Force feedback switched OFF after repeated errors:", repr(e),
-                      "\nSteering and pedals keep working. Restart the driver to get forces back.")
+                      "\nSteering and pedals continue if USB input is still available. Restart the driver to get forces back.")
                 break
             print(f"Error sending force to the wheel (attempt {errors}/{USB_RETRIES}):", repr(e))
             # The failed command may or may not have arrived: assume the push is
