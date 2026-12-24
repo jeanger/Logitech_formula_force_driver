@@ -329,6 +329,10 @@ The 37 offline tests exercise effect lifecycle, gain, pause, expiry, restart, er
 - Ramp, inertia, friction, game-defined envelopes and start delays are not supported; this is not complete DirectInput FFB emulation.
 - Actual update rate, torque and hardware timing have not been measured.
 
+## Test record
+
+- [2026-12-24 E-UA2 verification report (EN/DE)](test-results/2026-12-24_E-UA2.md): Windows regression results, hardware observations, reference game Live for Speed, and captured vJoy log.
+
 ## Sources
 
 - [Extended driver](../Logitech_formula_force_driver/wingman_driver_plus.py), [tests](../Logitech_formula_force_driver/test_wingman_driver_plus.py) and [monitor](../Logitech_formula_force_driver/wingman_monitor.py).
