@@ -11,7 +11,9 @@ It works as a small Python program that talks to the wheel directly over USB and
 
 - [I-Force protocol and driver architecture (English)](docs/IFORCE_PROTOCOL.md)
 - [I-Force-Protokoll und Treiberarchitektur (Deutsch)](docs/IFORCE_PROTOCOL_DE.md)
-- [E-UA2 verification report / Testbericht 2026-12-24 (EN/DE)](docs/test-results/2026-12-24_E-UA2.md)
+- [E-UA2 verification report / Testbericht 2026-12-24 (EN/DE), tests 1–13](docs/test-results/2026-12-24_E-UA2.md)
+- [E-UA2 follow-up / Weitere Hardwaretests 14–20 (EN/DE)](docs/test-results/2026-12-24_E-UA2-followup.md)
+- [Hardware test instructions / Hardwaretest-Anleitung (EN/DE)](docs/HARDWARE_VALIDATION.md)
 
 With `DEBUG_FFB = True`, the extended driver logs outgoing commands and changed incoming status packets. The Linux-derived status interpretation is diagnostic only. / Im Debug-Modus protokolliert der erweiterte Treiber gesendete Befehle und geänderte Statuspakete.
 
@@ -25,9 +27,9 @@ With `DEBUG_FFB = True`, the extended driver logs outgoing commands and changed 
 | Centring spring | ✅ adjustable |
 | Force feedback (both drivers) | ✅ Constant force |
 | Spring / damper / sine / square (`wingman_driver_plus.py`) | ✅ Confirmed on real hardware |
-| Triangle / sawtooth (`wingman_driver_plus.py`) | ⚠️ Implemented, not yet confirmed on real hardware |
+| Triangle / sawtooth (`wingman_driver_plus.py`) | ✅ Tactile response confirmed; waveform not measured |
 
-Reference game: **[Live for Speed (LFS)](https://www.lfs.net/)**, used for practical driving and force-feedback tests. On 2026-12-24 the Windows offline suite passed 37/37, all 13 hardware-menu tests produced a felt response, and the SDL/vJoy tester confirmed both constant-force directions. See the [dated test report](docs/test-results/2026-12-24_E-UA2.md) for precise observations and limitations.
+Reference game: **[Live for Speed (LFS)](https://www.lfs.net/)**, used for practical driving and force-feedback tests. On 2026-12-24 the Windows offline suite passed 37/37, all 13 hardware-menu tests produced a felt response, and the SDL/vJoy tester confirmed both constant-force directions. All seven follow-up tests (14–20) also ran on the E-UA2: triangle and both sawtooth codes produced tactile responses, spring updates were compared, and the reported playback bit matched START/STOP. See the [baseline](docs/test-results/2026-12-24_E-UA2.md) and [follow-up report](docs/test-results/2026-12-24_E-UA2-followup.md) for the observations and limitations.
 **Forza Horizon 6** sees the wheel and its controls, but does not send any force feedback to the vJoy device, so FFB does not work in that game.
 
 ## Requirements
@@ -106,7 +108,7 @@ At the top of `wingman_driver.py`:
 
 Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), spring and damper effects from games. Effects with a fixed duration also end on their own.
 
-> Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Not yet confirmed: triangle and sawtooth.
+> Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Triangle and both sawtooth variants also produced tactile responses in tests 14–16; exact waveforms were not measured. The spring update can cause a brief soft spot; the runtime strategy has not changed.
 
 1. Close `wingman_driver.py`, then run the guided test: `py wingman_driver_plus.py test`. **The wheel can move on its own - hold it lightly.** Results are saved to `wingman_effekte_ergebnis.txt`. (Prompts are in German.)
 2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.
@@ -114,7 +116,7 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 Friction, inertia, ramp and game-defined envelopes are not supported.
 
-This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (37 tests).
+This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (43 offline tests passed locally; the earlier 37 also passed on Windows).
 
 ### Settings of the extended version
 
@@ -179,13 +181,13 @@ The packet formats of the new effects follow the Linux kernel's `iforce` driver 
 
 ## Deutsch: Erweiterte Version `wingman_driver_plus.py` (experimentell)
 
-Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und Sägezahn sind am echten Lenkrad noch nicht bestätigt. Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
+Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und beide Sägezahnvarianten haben am echten E-UA2 spürbar reagiert; die exakten Wellenformen wurden nicht vermessen. Federänderungen können kurzzeitig ein Lenkloch verursachen; die Strategie im Spielbetrieb bleibt unverändert. Alle 20 Hardwaretests wurden durchgeführt, siehe [Testberichte](docs/test-results/2026-12-24_E-UA2-followup.md). Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
 
-1. `wingman_driver.py` beenden und den geführten Test starten: `py wingman_driver_plus.py test` (Auswahl zum Beispiel mit `test 4 9-13`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
+1. `wingman_driver.py` beenden und den geführten Test starten: `py wingman_driver_plus.py test` (Auswahl zum Beispiel mit `test 4 9-13` oder `test 14-20`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
 2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
 
-Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Ausgabefehlern schaltet sie das Force Feedback ab; Lenkung und Pedale funktionieren weiter, solange die USB-Eingabe verfügbar bleibt. Bei wiederholten Lesefehlern (z. B. abgezogenem Lenkrad) endet der Treiber. Tests ohne Lenkrad: `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (37 Tests).
+Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Ausgabefehlern schaltet sie das Force Feedback ab; Lenkung und Pedale funktionieren weiter, solange die USB-Eingabe verfügbar bleibt. Bei wiederholten Lesefehlern (z. B. abgezogenem Lenkrad) endet der Treiber. Tests ohne Lenkrad: `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (43 Offline-Tests lokal bestanden; die früheren 37 auch unter Windows).
 
 ### Einstellungen
 
