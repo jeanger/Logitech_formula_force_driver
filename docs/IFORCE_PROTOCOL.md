@@ -76,7 +76,7 @@ The driver receives these messages but does not use them to control FFB. Accordi
 | 3 | Not further interpreted here |
 | 4 onward | Optional addresses of updated effect modifiers, two bytes per address, little-endian |
 
-For example, `02 07 80` means slot 0 playing and `02 07 00` means slot 0 stopped **under the Linux interpretation**. The previously observed sequence `03…09, 00` has not been conclusively explained. Status does not constitute a guaranteed acknowledgement of every output command.
+For example, `02 07 80` means slot 0 playing and `02 07 00` means slot 0 stopped **under the Linux interpretation**. The [2026-12-24 follow-up](test-results/2026-12-24_E-UA2-followup.md#test-20-incoming-status--eingehender-status) observed slots 0–9 cyclically, about 50 reports/s overall and one report per slot about every 200 ms. For slot 1 all 4 before and 4 after samples reported stopped, and all 10 during samples reported playing. The fourth byte `e6` persisted after STOP; flags changed from `03` to `07` before START, with their exact meaning still unverified. Status does not constitute a guaranteed acknowledgement of every output command.
 
 The corrected monitor no longer masks any status byte: changes in the third byte remain visible. Exact duplicates are suppressed by default; `--all` disables the filter.
 
@@ -142,10 +142,10 @@ Each USB OUT command starts with a command byte. Commands `40`–`43` control ce
 | --- | --- | --- |
 | `00` | Constant force | Yes |
 | `20` | Square wave | Yes |
-| `21` | Triangle wave | Not yet |
+| `21` | Triangle wave | Tactile response |
 | `22` | Sine wave | Yes |
-| `23` | Sawtooth up | Not yet |
-| `24` | Sawtooth down | Not yet |
+| `23` | Sawtooth up | Tactile response |
+| `24` | Sawtooth down | Tactile response |
 | `40` | Spring | Yes |
 | `41` | Damper | Yes |
 
@@ -319,12 +319,13 @@ py -m unittest -v test_wingman_driver_plus test_wingman_monitor
 
 Do not run the monitor/hardware test alongside the driver. The monitor sends no I-Force FFB commands but sets the USB configuration. It displays changed bytes and a status decode explicitly labelled as Linux interpretation. `--all` also prints duplicates. While the driver runs, `DEBUG_FFB = True` prints outgoing commands and changed incoming status packets, for diagnostics only, not as acknowledgements or feedback control. Debug printing may affect timing.
 
-The 37 offline tests exercise effect lifecycle, gain, pause, expiry, restart, error handling and status filtering without physical USB devices. The hardware test can move the wheel. There is deliberately no closed-loop control based on status packets; real START/STOP/parameter-update captures are needed first.
+The 43 offline tests (37 previously passed on Windows; expanded suite passed locally with mocks) exercise effect lifecycle, gain, pause, expiry, restart, error handling and status filtering without physical USB devices. The hardware test can move the wheel. There is deliberately no closed-loop control based on status packets; the follow-up START/STOP observations support diagnostic decoding only, not a closed feedback loop or guaranteed acknowledgements.
 
 ## Open issues
 
-- Triangle and sawtooth are implemented but not confirmed on real hardware in the existing test reports.
-- Input byte 5, the precise meaning of all status flags and addresses, and reliability of playback status on this E-UA2 need verification.
+- Triangle and both sawtooth codes produced tactile responses in tests 14–16; no instrumented waveform verification.
+- Input byte 5, the precise meaning of all status flags and addresses, and general reliability of playback status beyond the demonstrated slot-1 test remain open.
+- Spring parameter-only, stop/play and full-upload updates were compared in tests 17–19. The parameter-only change increased resistance but had a brief reported gap. A gap-free update has not been established; runtime policy is unchanged. See the [follow-up report](test-results/2026-12-24_E-UA2-followup.md).
 - Codes target USB ID 046D:C291; other wheels have not been tested.
 - Ramp, inertia, friction, game-defined envelopes and start delays are not supported; this is not complete DirectInput FFB emulation.
 - Actual update rate, torque and hardware timing have not been measured.
