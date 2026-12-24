@@ -106,7 +106,7 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 Friction, inertia, ramp and game-defined envelopes are not supported.
 
-This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB errors it switches only force feedback off; steering and pedals keep working. Offline tests (no wheel needed): `py test_wingman_driver_plus.py`.
+This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py test_wingman_driver_plus.py`.
 
 ### Settings of the extended version
 
