@@ -71,6 +71,7 @@ DAMPER_STRENGTH = 0.5
 BASE_DAMPER = 35            # staendige Grunddaempfung gegen Pendeln um die Mitte, 0 (aus) bis 100
 VIBRATION_MIN_LEVEL = 20    # schwaechste Vibration, die gesendet wird (0..127)
 VIBRATION_CHANGE = "play"   # Neustart nach Aenderung: "play", "stop" oder "upload" (Tests 9, 10, 11)
+CONDITION_CHANGE_SECONDS = 0.5  # Mindestabstand fuer Parameteraenderungen laufender Federn/Daempfer, 0 = ungebremst
 RESPECT_DURATION = True     # Effekte nach ihrer vom Spiel gesetzten Dauer beenden
 ALLOW_MIDGAME_RESUME = False # opt-in: start constant effects without an explicit START report
 # --------------------------------------------------------------------------
@@ -333,6 +334,7 @@ class Effect:
         self.seen_op = False
         self.started = 0.0
         self.start_id = 0          # generation of the last explicit START
+        self.run_id = 0            # generation of the last START while NOT running
         self.loops = 1             # None = endlos
 
     def active(self, now):
@@ -417,14 +419,18 @@ class FfbState:
         with self.lock:
             return self.enabled and not self.paused and self.device_gain > 0
 
+    def _effect_now(self, e):
+        """Current time on the effect's clock, which stands still while paused."""
+        if self.paused and self.pause_started is not None:
+            return max(self.pause_started, e.started)
+        return time.monotonic()
+
     def _effect_packet(self, e, data, reptype):
         get = lambda name, default=0: field(data, name, default=default)
         if reptype == PT_EFFECT:
             # Check the old duration first, even if the worker has not polled
             # this effect yet. While paused, elapsed effect time is frozen.
-            now = time.monotonic()
-            if self.paused and self.pause_started is not None:
-                now = max(self.pause_started, e.started)
+            now = self._effect_now(e)
             e.active(now)
             e.kind = get("EffectType")
             e.dircomp = direction_component(data)
@@ -454,10 +460,13 @@ class FfbState:
                     for other in self.effects.values():
                         other.playing = False
                         other.seen_op = True
+                running = e.active(self._effect_now(e))
                 e.playing = True
                 e.started = time.monotonic()
                 self.start_id += 1
                 e.start_id = self.start_id
+                if not running:            # START on a running effect begins no new run
+                    e.run_id = self.start_id
                 n = get("LoopCount", 1)
                 e.loops = None if n >= 255 else max(1, n)
             else:
@@ -500,7 +509,13 @@ class FfbState:
 
     def condition(self, kind, strength):
         """Staerkste aktive Feder bzw. staerkster Daempfer, in Lenkrad-Einheiten, oder None"""
-        best = None
+        return self.condition_state(kind, strength)[0]
+
+    def condition_state(self, kind, strength):
+        """(Werte wie condition(), Laeufe). Laeufe = run_ids aller Effekte dieser Art, die
+        gerade Kraft liefern. Aendert sich die Menge, hat ein Effekt begonnen oder geendet;
+        bleibt sie gleich, haben sich hoechstens Parameter geaendert."""
+        best, runs = None, set()
         with self.lock:
             for _, e in self._active():
                 if e.kind != kind or not e.cond:
@@ -519,9 +534,10 @@ class FfbState:
                     continue
                 spec = (rk, lk, clamp(round(center / 20), -500, 500), clamp(round(dead / 10), 0, 1000),
                         rs, ls)
+                runs.add(e.run_id)
                 if best is None or abs(rk) + abs(lk) > abs(best[0]) + abs(best[1]):
                     best = spec
-        return best
+        return best, frozenset(runs)
 
 
 class ExtraEffects:
@@ -531,13 +547,15 @@ class ExtraEffects:
         self.base_damper = int(clamp(base_damper, 0, 100))
         self.manage_centring = manage_centring
         self.slot_of = {}      # Effektblock des Spiels -> Platz im Lenkrad
-        self.sent = {}         # Platz-ID -> [zuletzt gesendete Werte, Zeit des letzten (Neu-)Starts]
+        self.sent = {}         # Platz-ID -> [zuletzt gesendete Werte, Zeit des letzten (Neu-)Starts, Laeufe]
         self.phase = {}        # Platz-ID -> (Phase 0..255, Periode in ms) beim letzten (Neu-)Start
         self.next_update = 0.0
         self.last_centring = None
 
-    def _sync(self, slot, spec, start, update, due=lambda old, new, age: True):
-        """spec None = aus; spec[0] = Grundtyp, spec[1] = laufend aenderbare Werte"""
+    def _sync(self, slot, spec, start, update, due=lambda old, new, age: True, runs=None):
+        """spec None = aus; spec[0] = Grundtyp, spec[1] = laufend aenderbare Werte.
+        runs = Lebenszyklus: Hat seit dem letzten Abgleich ein Effekt begonnen oder
+        geendet, gelten neue Werte sofort. due bremst nur Parameteraenderungen."""
         sid, now = slot[0], time.monotonic()
         old = self.sent.get(sid)
         if spec is None:
@@ -546,16 +564,19 @@ class ExtraEffects:
                 del self.sent[sid]
             return
         if old is None or old[0] is None or old[0][0] != spec[0]:
-            self.sent[sid] = [None, now]          # bei USB-Fehler naechstes Mal neu starten
+            self.sent[sid] = [None, now, runs]    # bei USB-Fehler naechstes Mal neu starten
             if old is not None and old[0] is not None:
                 self.wheel.stop(sid)             # explicit restart (or changed type)
             start()
-            self.sent[sid] = [spec, now]
+            self.sent[sid] = [spec, now, runs]
             return
         age = now - old[1]
-        if (old[0][1] != spec[1] and due(old[0][1], spec[1], age)) or age > REFRESH_SECONDS:
+        if ((old[0][1] != spec[1] and (runs != old[2] or due(old[0][1], spec[1], age)))
+                or age > REFRESH_SECONDS):
             update()
-            self.sent[sid] = [spec, now]
+            self.sent[sid] = [spec, now, runs]
+        else:
+            old[2] = runs          # Wechsel ohne Wirkung auf die Werte: nichts zu senden
 
     @staticmethod
     def _vibration_due(old, new, age):
@@ -565,6 +586,45 @@ class ExtraEffects:
         big = (abs(new[0] - old[0]) >= 2 or abs(new[1] - old[1]) >= 2
                or new[2] != old[2] or abs(new[3] - old[3]) > 0.05 * old[3])
         return age >= (0.1 if big else 0.25)
+
+    @staticmethod
+    def _condition_due(old, new, age):
+        """Nur fuer Parameter laufender Effekte; Beginn und Ende erkennt _sync an runs.
+        Jede Aenderung kann den Widerstand kurz aussetzen lassen (Tests 13, 17, 18).
+        Deutliche Aenderungen gibt es deshalb hoechstens alle CONDITION_CHANGE_SECONDS,
+        kleine kommen mit der naechsten Auffrischung (REFRESH_SECONDS) mit.
+        Wechselt eine Seite das Vorzeichen oder von/auf 0, gilt das sofort: Die alte
+        Kraft wuerde sonst in die falsche Richtung weiterwirken."""
+        if CONDITION_CHANGE_SECONDS <= 0:
+            return True
+        sign = lambda v: (v > 0) - (v < 0)
+        if any(sign(old[i]) != sign(new[i]) for i in (0, 1)):
+            return True
+        # Kraft rechts/links, Mitte, Totzone, Grenze rechts/links
+        big = any(abs(n - o) >= step for o, n, step in zip(old, new, (5, 5, 10, 20, 5, 5)))
+        return big and age >= CONDITION_CHANGE_SECONDS
+
+    def _with_base_damper(self, params):
+        """Eine Seite des Spiels zaehlt nur, wenn Kraft UND Grenze mindestens die
+        Grunddaempfung erreichen. Mitte und Totzone gibt es im Lenkrad nur einmal fuer
+        beide Seiten, sie gehoeren zur Kraft des Spiels:
+          beide Seiten stark genug -> Spieldaempfer vollstaendig, samt Mitte/Totzone
+          nur eine, ohne Mitte/Totzone -> je Seite der staerkere
+          sonst -> nur Grunddaempfung, denn die Spielseite wuerde ohne ihre Mitte/Totzone
+                   auch dort bremsen, wo das Spiel es nicht will, und mit ihnen haette
+                   die andere Seite keine durchgehende Grunddaempfung"""
+        base = self.base_damper
+        only_base = (base, base, 0, 0, base, base)
+        if params is None:
+            return only_base
+        rk, lk, center, dead, rs, ls = params
+        right, left = min(rk, rs) >= base, min(lk, ls) >= base
+        if right and left:
+            return params
+        if center or dead:
+            return only_base
+        return (rk if right else base, lk if left else base, 0, 0,
+                rs if right else base, ls if left else base)
 
     def _start_vibration(self, slot, wave, left, params):
         self.phase[slot[0]] = (params[2], params[3])
@@ -588,7 +648,7 @@ class ExtraEffects:
         """Nach einem USB-Fehler: alles, was laufen koennte, neu senden oder stoppen."""
         now = time.monotonic()
         for sid in self.sent:
-            self.sent[sid] = [None, now]
+            self.sent[sid] = [None, now, None]
         self.last_centring = None
         self.next_update = 0.0
 
@@ -618,15 +678,13 @@ class ExtraEffects:
                        self._vibration_due)
         for slot, et, kind, strength in ((SPRING_SLOT, ET_SPRING, 0x40, SPRING_STRENGTH),
                                          (DAMPER_SLOT, ET_DAMPER, 0x41, DAMPER_STRENGTH)):
-            params = self.state.condition(et, strength)
+            params, runs = self.state.condition_state(et, strength)
             if active and et == ET_DAMPER and self.base_damper:
-                base = self.base_damper
-                # Grunddaempfung gilt immer; ein staerkerer Daempfer des Spiels hat Vorrang
-                if params is None or min(params[0], params[1]) < base:
-                    params = (base, base, 0, 0, base, base)
+                params = self._with_base_damper(params)
             self._sync(slot, (kind, params) if params else None,
                        lambda: w.start_condition(slot, kind, params),
-                       lambda: w.change_condition(slot, params))
+                       lambda: w.change_condition(slot, params),
+                       self._condition_due, runs)
 
 
 def ffb_worker(wheel, state, stop_event):
@@ -694,12 +752,26 @@ def ffb_loop(wheel, state, stop_event):
 
 
 # ================================================================ Testmenue
+def parse_test_selection(args, count):
+    """["4", "9-13"] -> {4, 9, 10, 11, 12, 13}; ohne Angabe alle Tests."""
+    only = set()
+    for arg in args:
+        first, dash, last = arg.partition("-")
+        try:
+            a, b = int(first), int(last if dash else first)
+        except ValueError:
+            a, b = 0, 0
+        if not 1 <= a <= b <= count:
+            sys.exit(f"Ungueltige Testauswahl: {arg}\n"
+                     f"Erlaubt sind Nummern von 1 bis {count}, zum Beispiel: test 4 9-13")
+        only.update(range(a, b + 1))
+    return only or set(range(1, count + 1))
+
+
 def test_menu():
     """Loest die neuen Effekte einzeln aus - ohne Spiel und ohne vJoy."""
     global DEBUG_FFB
     DEBUG_FFB = True
-    wheel = Wheel()
-    wheel.start_up()
     p1 = PERIODIC_SLOTS[0]
     results = []
 
@@ -847,18 +919,17 @@ def test_menu():
         ("Feder komplett neu laden, 8 s: Wird sie staerker? Lenkloch?", lambda: spring_change_variant("upload")),
         ("Statusmitschnitt: 0.6 s vorher, 2 s Sinus, 0.8 s danach", status_test),
     ]
+    only = parse_test_selection(sys.argv[2:], len(tests))    # vor jedem Zugriff aufs Lenkrad
+    wheel = Wheel()
+    wheel.start_up()
     print("\nVORSICHT: Das Lenkrad bewegt sich von selbst. Locker festhalten,"
           "\nFinger und Kabel weg von den Speichen. Strg+C bricht ab.\n")
     try:
         wheel.ffb_enable(True)
         wheel.ffb_gain(127)
         wheel.centring(0)
-        only = set()
-        for arg in sys.argv[2:]:                  # z. B. "4 9-13"
-            first, _, last = arg.partition("-")
-            only.update(range(int(first), int(last or first) + 1))
         for n, (label, run) in enumerate(tests, 1):
-            if only and n not in only:
+            if n not in only:
                 continue
             if input(f"\nTest {n}/{len(tests)}: {label}\n  Enter = starten, x = ueberspringen: ").strip().lower() == "x":
                 continue
