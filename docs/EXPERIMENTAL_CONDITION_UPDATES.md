@@ -1,0 +1,46 @@
+# Experimental condition updates / Experimentelle Feder- und Dämpferupdates
+
+**Test branch only / Nur Testbranch.** Created 2026-12-25 from [9cd437a](https://github.com/jeanger/Logitech_formula_force_driver/commit/9cd437a80658128fdfb21c74dbacb89c42d7a674). Contains the exact second locally reviewed Claude revision and its tests. The hardware has not yet been tested with this revision. Main is unchanged.
+
+## Changes / Änderungen
+
+- `CONDITION_CHANGE_SECONDS = 0.5`: ordinary changes of running spring/damper effects are rate-limited; small changes can wait for the roughly five-second refresh. Set to 0 to turn off this additional throttle (other changes remain). / Normale Parameteränderungen laufender Feder-/Dämpfereffekte werden begrenzt; kleine Änderungen können bis zur Auffrischung nach etwa fünf Sekunden warten. 0 deaktiviert diese zusätzliche Begrenzung.
+- Effect lifecycle changes and sign/zero transitions of the resulting coefficients bypass the throttle on the next worker update. Repeated START of a running condition is treated as a parameter change. / Effektbeginn und -ende sowie Vorzeichen-/Nullwechsel der resultierenden Koeffizienten umgehen die zusätzliche Bremse beim nächsten Worker-Durchlauf. Wiederholter START zählt bei laufender Bedingung als Parameteränderung.
+- Base damper: per-side coefficient and saturation checks; if only one side meets the minimum and the game specifies a centre or deadband, use base damping only. If both sides meet the minimum, retain the game's centre/deadband. / Grunddämpfung: getrennte Prüfung von Koeffizient und Sättigung je Seite; bei nur einer ausreichend starken Seite mit Mittelpunkt oder Totzone bleibt nur die Grunddämpfung. Bei zwei ausreichend starken Seiten gelten Mittelpunkt und Totzone des Spiels.
+- Invalid test ranges are rejected before USB access. / Ungültige Testbereiche werden vor USB-Zugriff abgewiesen.
+
+## Offline validation / Offline-Prüfung
+
+64/64 tests passed locally with mocked hardware (Python 3.12). The previous Windows result of 37/37 and real-wheel tests 1–20 apply to the historical baseline. The new policy requires physical testing. / Lokal 64/64 Tests bestanden. Die früheren Windows- und Hardwaretests gelten für den damaligen Stand. Die neue Regelung ist noch am echten Lenkrad zu prüfen.
+
+From the directory containing the Python scripts / Im Skriptordner:
+
+```powershell
+py -m unittest -v test_wingman_driver_plus test_wingman_monitor
+py wingman_driver_plus.py test 16-14
+```
+
+The invalid selection should report an error without connecting to the wheel. / Der ungültige Bereich muss ohne Lenkradzugriff eine Fehlermeldung ausgeben.
+
+Close any running driver and game before the hardware menu. Keep hands and cables clear of the spokes, start at low forces, and disconnect wheel power if forces remain unexpectedly. / Laufenden Treiber und Spiel vorher schließen. Finger und Kabel von Speichen fernhalten, mit niedrigen Kräften beginnen, bei unerwartet anhaltender Kraft Stromversorgung trennen.
+
+```powershell
+py wingman_driver_plus.py test 5-7 13
+```
+
+The menu exercises hardware commands directly; it does not validate the new runtime throttling. / Das Menü prüft direkte Hardwarebefehle; die neue Begrenzung wirkt erst im Spielbetrieb.
+
+## Game test / Spieletest
+
+Use Live for Speed as the reference game. In a separate local copy, set `LOG_FFB_EVENTS = 1000` to capture up to 1000 reports per event type, launch the driver, drive for a few minutes, and retain `wingman_ffb_log.txt` before restarting. Compare against the main version with the same game and driver settings. Logging and host/USB timing may affect the result. / LFS als Referenzspiel nutzen. In einer separaten lokalen Kopie `LOG_FFB_EVENTS = 1000` setzen (bis zu 1000 Meldungen je Ereignistyp), Treiber starten, einige Minuten fahren und die Logdatei vor dem Neustart sichern. Mit main unter gleichen Einstellungen vergleichen. Logging und Host-/USB-Timing können das Ergebnis beeinflussen.
+
+## Open issues / Offene Punkte
+
+- A small one-sided damper reduction (39 to 35 while the other side stays at 39) was observed in simulation to wait until the five-second refresh.
+- A small spring-centre shift (-4 to +4 wheel units) also waited for the refresh. This may temporarily produce force towards an outdated centre.
+- Very short effects can be missed between worker updates; a 100 ms expiry at the exact floating-point boundary can be one polling cycle late.
+- Repeated START for periodic effects can still trigger restarts. Base damping is absent inside a retained game deadband. Actual force continuity and reaction time remain unmeasured.
+
+Deutsch: Kleine einseitige Dämpferänderungen (39 auf 35 bei gleichbleibender Gegenseite) und kleine Federmittelpunktänderungen (-4 auf +4) wurden in der Simulation erst bei der Auffrischung nach rund fünf Sekunden übernommen. Kurze Effekte können zwischen Worker-Durchläufen verloren gehen. Gleitkomma-Rundung kann den Ablauf um einen Durchlauf verzögern. Wiederholte STARTs periodischer Effekte können weiterhin Neustarts verursachen. Innerhalb einer übernommenen Spiel-Totzone wirkt keine Grunddämpfung. Kraftverlauf und Reaktionszeiten sind nicht vermessen.
+
+The 0.5-second default is an experimental proposal, not a validated tuning value. Do not merge before hardware evaluation. / Der Wert 0,5 s ist ein experimenteller Vorschlag. Vor dem Merge am echten Lenkrad prüfen.
