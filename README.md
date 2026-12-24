@@ -11,6 +11,7 @@ It works as a small Python program that talks to the wheel directly over USB and
 
 - [I-Force protocol and driver architecture (English)](docs/IFORCE_PROTOCOL.md)
 - [I-Force-Protokoll und Treiberarchitektur (Deutsch)](docs/IFORCE_PROTOCOL_DE.md)
+- [E-UA2 verification report / Testbericht 2026-12-24 (EN/DE)](docs/test-results/2026-12-24_E-UA2.md)
 
 With `DEBUG_FFB = True`, the extended driver logs outgoing commands and changed incoming status packets. The Linux-derived status interpretation is diagnostic only. / Im Debug-Modus protokolliert der erweiterte Treiber gesendete Befehle und geänderte Statuspakete.
 
@@ -26,7 +27,7 @@ With `DEBUG_FFB = True`, the extended driver logs outgoing commands and changed 
 | Spring / damper / sine / square (`wingman_driver_plus.py`) | ✅ Confirmed on real hardware |
 | Triangle / sawtooth (`wingman_driver_plus.py`) | ⚠️ Implemented, not yet confirmed on real hardware |
 
-Tested with a racing game sending constant-force FFB (bumps and cornering felt through the wheel).
+Reference game: **[Live for Speed (LFS)](https://www.lfs.net/)**, used for practical driving and force-feedback tests. On 2026-12-24 the Windows offline suite passed 37/37, all 13 hardware-menu tests produced a felt response, and the SDL/vJoy tester confirmed both constant-force directions. See the [dated test report](docs/test-results/2026-12-24_E-UA2.md) for precise observations and limitations.
 **Forza Horizon 6** sees the wheel and its controls, but does not send any force feedback to the vJoy device, so FFB does not work in that game.
 
 ## Requirements
