@@ -387,5 +387,87 @@ class Regression(unittest.TestCase):
         wheel.shutdown.assert_called_once()
         helper.removeCallback.assert_called_once_with(d.VJOY_DEVICE)
 
+class HardwareMenuTests(unittest.TestCase):
+    """The added diagnostic paths are tested with mock wheel calls only."""
+    def run_menu(self, selection, wheel, clock=None):
+        from unittest.mock import mock_open
+        answers = iter(["", "observed"] * 20)
+        files = mock_open()
+        clock = clock or (lambda: 0.0)
+        with patch.object(d, "Wheel", return_value=wheel), \
+             patch.object(d, "DEBUG_FFB", False), \
+             patch.object(d.time, "sleep"), \
+             patch.object(d.time, "monotonic", side_effect=clock), \
+             patch.object(sys, "argv", ["driver", "test", selection]), \
+             patch("builtins.input", side_effect=lambda *a: next(answers)), \
+             patch("builtins.open", files), patch("builtins.print"):
+            d.test_menu()
+        wheel.shutdown.assert_called_once()
+        return files
+
+    def test_waveform_codes_and_levels(self):
+        wheel = Mock()
+        self.run_menu("14-16", wheel)
+        args = [c.args for c in wheel.start_periodic.call_args_list]
+        self.assertEqual(args, [(d.PERIODIC_SLOTS[0], code, True, (45, 0, 0, 100))
+                                for code in (0x21, 0x23, 0x24)])
+        self.assertEqual(wheel.stop.call_count, 3)
+
+    def test_spring_parameter_only_does_not_replay(self):
+        wheel = Mock()
+        self.run_menu("17", wheel)
+        wheel.start_condition.assert_called_once_with(d.SPRING_SLOT, 0x40, (20, 20, 0, 0, 20, 20))
+        wheel.set_condition.assert_called_once_with(d.SPRING_SLOT, 80, 80, 0, 0, 80, 80)
+        wheel.play.assert_not_called()
+        wheel.change_condition.assert_not_called()
+        wheel.stop.assert_called_once_with(d.SPRING_SLOT[0])
+
+    def test_spring_stop_play(self):
+        wheel = Mock()
+        self.run_menu("18", wheel)
+        wheel.set_condition.assert_called_once_with(d.SPRING_SLOT, 80, 80, 0, 0, 80, 80)
+        wheel.play.assert_called_once_with(d.SPRING_SLOT[0])
+        self.assertEqual(wheel.stop.call_count, 2)
+        names = [c[0] for c in wheel.method_calls]
+        self.assertLess(names.index("set_condition"), names.index("stop"))
+        self.assertLess(names.index("stop"), names.index("play"))
+
+    def test_spring_upload(self):
+        wheel = Mock()
+        self.run_menu("19", wheel)
+        self.assertEqual([c.args[2] for c in wheel.start_condition.call_args_list],
+                         [(20, 20, 0, 0, 20, 20), (80, 80, 0, 0, 80, 80)])
+        wheel.stop.assert_called_once_with(d.SPRING_SLOT[0])
+
+    def test_status_capture_has_before_during_after(self):
+        import itertools
+        wheel = Mock()
+        ticks = itertools.count()
+        def report():
+            return bytes.fromhex("02 07 81 00" if wheel.start_periodic.called and not wheel.stop.called
+                                 else "02 07 01 00")
+        wheel.read.side_effect = report
+        files = self.run_menu("20", wheel, lambda: next(ticks) * 0.05)
+        wheel.start_periodic.assert_called_once_with(d.PERIODIC_SLOTS[0], 0x22, True, (35, 0, 0, 200))
+        wheel.stop.assert_called_once_with(d.PERIODIC_SLOTS[0][0])
+        files.assert_any_call("wingman_status_test.txt", "w", encoding="utf-8-sig")
+        log = "".join(c.args[0] for c in files().write.call_args_list)
+        self.assertIn("before 02 07 01 00", log)
+        self.assertIn("during 02 07 81 00", log)
+        self.assertIn("after 02 07 01 00", log)
+
+    def test_status_capture_stops_effect_after_read_failure(self):
+        import itertools
+        wheel = Mock()
+        ticks = itertools.count()
+        def report():
+            if wheel.start_periodic.called:
+                raise d.usb.core.USBError("simulated failure")
+            return bytes.fromhex("02 07 01 00")
+        wheel.read.side_effect = report
+        self.run_menu("20", wheel, lambda: next(ticks) * 0.05)
+        wheel.stop.assert_called_once_with(d.PERIODIC_SLOTS[0][0])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
