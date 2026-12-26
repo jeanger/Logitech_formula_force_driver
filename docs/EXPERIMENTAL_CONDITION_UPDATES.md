@@ -1,6 +1,6 @@
 # Experimental condition updates / Experimentelle Feder- und Dämpferupdates
 
-**Test branch only / Nur Testbranch.** Created 2026-12-25 from [9cd437a](https://github.com/jeanger/Logitech_formula_force_driver/commit/9cd437a80658128fdfb21c74dbacb89c42d7a674). Based on the second reviewed revision. The LFS trial below led to a new constant-force default on this branch only. / Der LFS-Test führte nur auf diesem Branch zu einem neuen Standardwert für konstante Kräfte.
+**Experimental settings / Experimentelle Einstellungen.** Created 2026-12-25 from [9cd437a](https://github.com/jeanger/Logitech_formula_force_driver/commit/9cd437a80658128fdfb21c74dbacb89c42d7a674). Based on the second reviewed revision. The LFS trial below led to a new constant-force default in `wingman_driver_plus.py`. / Der LFS-Test führte im erweiterten Treiber zu einem neuen Standardwert für konstante Kräfte.
 
 ## Changes / Änderungen
 
@@ -32,7 +32,7 @@ The menu exercises hardware commands directly; it does not validate the new runt
 
 ## Game test / Spieletest
 
-Use Live for Speed as the reference game. In a separate local copy, set `LOG_FFB_EVENTS = 1000` to capture up to 1000 reports per event type, launch the driver, drive for a few minutes, and retain `wingman_ffb_log.txt` before restarting. Compare against the main version with the same game and driver settings. Logging and host/USB timing may affect the result. / LFS als Referenzspiel nutzen. In einer separaten lokalen Kopie `LOG_FFB_EVENTS = 1000` setzen (bis zu 1000 Meldungen je Ereignistyp), Treiber starten, einige Minuten fahren und die Logdatei vor dem Neustart sichern. Mit main unter gleichen Einstellungen vergleichen. Logging und Host-/USB-Timing können das Ergebnis beeinflussen.
+Use Live for Speed as the reference game. In a separate local copy, set `LOG_FFB_EVENTS = 1000` to capture up to 1000 reports per event type, launch the driver, drive for a few minutes, and retain `wingman_ffb_log.txt` before restarting. Compare against the baseline `9cd437a` with the same game and driver settings. Logging and host/USB timing may affect the result. / LFS als Referenzspiel nutzen. In einer separaten lokalen Kopie `LOG_FFB_EVENTS = 1000` setzen (bis zu 1000 Meldungen je Ereignistyp), Treiber starten, einige Minuten fahren und die Logdatei vor dem Neustart sichern. Mit `9cd437a` unter gleichen Einstellungen vergleichen. Logging und Host-/USB-Timing können das Ergebnis beeinflussen.
 
 ## Open issues / Offene Punkte
 
@@ -43,7 +43,7 @@ Use Live for Speed as the reference game. In a separate local copy, set `LOG_FFB
 
 Deutsch: Kleine einseitige Dämpferänderungen (39 auf 35 bei gleichbleibender Gegenseite) und kleine Federmittelpunktänderungen (-4 auf +4) wurden in der Simulation erst bei der Auffrischung nach rund fünf Sekunden übernommen. Kurze Effekte können zwischen Worker-Durchläufen verloren gehen. Gleitkomma-Rundung kann den Ablauf um einen Durchlauf verzögern. Wiederholte STARTs periodischer Effekte können weiterhin Neustarts verursachen. Innerhalb einer übernommenen Spiel-Totzone wirkt keine Grunddämpfung. Kraftverlauf und Reaktionszeiten sind nicht vermessen.
 
-The 0.5-second default is an experimental proposal, not a validated tuning value. Do not merge before hardware evaluation. / Der Wert 0,5 s ist ein experimenteller Vorschlag. Vor dem Merge am echten Lenkrad prüfen.
+The 0.5-second default is an experimental proposal, not a validated tuning value. Dynamic spring and damper updates still need in-game evaluation. / Der Wert 0,5 s ist ein experimenteller Vorschlag. Dynamische Feder- und Dämpferupdates müssen noch im Spiel geprüft werden.
 
 ## Live for Speed · E-UA2 · 2026-12-26
 
