@@ -58,7 +58,7 @@ import pyvjoy
 VJOY_DEVICE = 1
 PEDAL_MODE = "separate"     # "separate" = accel on Y, brake on Z; "combined" = both on Y
 CENTRING_STRENGTH = 30      # wheel's own centring spring while running, 0..127 (0 = off)
-FFB_MIN_LEVEL = 35          # weakest push level the wheel can feel (our test: 30 = nothing, 70 = weak)
+FFB_MIN_LEVEL = 20          # constant-force scaling floor, tuned for LFS on one E-UA2
 FFB_DEADBAND = 0.02         # game forces below 2% are treated as zero
 INVERT_FFB = False          # set True if forces come out the wrong way in a game
 LOG_FFB_EVENTS = 100        # game FFB events PER KIND to write to wingman_ffb_log.txt (0 = none)
