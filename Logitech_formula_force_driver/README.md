@@ -1,4 +1,4 @@
-# Logitech WingMan Formula Force – experimental-condition-updates
+# Logitech WingMan Formula Force – wingman_driver_plus.py
 
 [Setup and configuration / Einrichtung und Einstellungen](../README.md)
 
