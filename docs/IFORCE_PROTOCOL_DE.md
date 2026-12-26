@@ -1,6 +1,6 @@
 # WingMan Formula Force: Zusammenspiel und Steuercodes
 
-[English version](IFORCE_PROTOCOL.md) · Stand: 24.12.2026
+[English version](IFORCE_PROTOCOL.md) · Stand: 26.12.2026
 
 Technische Dokumentation für das Logitech WingMan Formula Force (E-UA2, USB-ID `046D:C291`) und `wingman_driver_plus.py`. Nicht mit dem Formula Force GP verwechseln.
 
@@ -26,7 +26,7 @@ flowchart TD
 
 Vor Monitor oder Hardwaretest beide Treibervarianten beenden; nicht gleichzeitig auf das USB-Gerät zugreifen. Der erweiterte Treiber benötigt `pyvjoyffb==0.4`, `pyusb` und `libusb-package`.
 
-**Testgrundlage.** Die Paketlayouts folgen dem Python-Treiber und dem Linux-I-Force-Treiber. Die Berichte zu [Tests 1–13](test-results/2026-12-24_E-UA2.md) und [Tests 14–20](test-results/2026-12-24_E-UA2-followup.md) vom 24.12.2026 ergänzen die Beobachtungen vom 22.12.2026. Sie unterscheiden Konsolenausgaben, empfangene USB-Nutzdaten und subjektive Eindrücke. Offline-Tests allein belegen das Verhalten der Hardware nicht.
+**Testgrundlage.** Die Paketlayouts folgen dem Python-Treiber und dem Linux-I-Force-Treiber. Die Berichte zu [Tests 1–13](test-results/2026-12-26_E-UA2.md) und [Tests 14–20](test-results/2026-12-24_E-UA2-followup.md) vom 24.12.2026 ergänzen die Beobachtungen vom 22.12.2026. Sie unterscheiden Konsolenausgaben, empfangene USB-Nutzdaten und subjektive Eindrücke. Offline-Tests allein belegen das Verhalten der Hardware nicht.
 
 Codes und Adressen stehen in Hexadezimal, sofern nicht anders angegeben. Mehrbytewerte werden little-endian übertragen: `10 27` entspricht `0x2710` = 10000 (dezimal). Byteindizes zählen ab 0 und schließen das erste Pakettypbyte ein.
 
@@ -289,11 +289,11 @@ Die Werte gelten für die Standardeinstellungen, volle Effekt- und Gesamtverstä
 
 | Kraft im Spiel | Konstante Kraft | Vibration | Feder |
 | --- | --- | --- | --- |
-| 25 % | 58 (`3a`) | 33 (`21`) | 12 (`0c`) |
-| 50 % | 81 (`51`) | 47 (`2f`) | 25 (`19`) |
+| 25 % | 47 (`2f`) | 33 (`21`) | 12 (`0c`) |
+| 50 % | 74 (`4a`) | 47 (`2f`) | 25 (`19`) |
 | 100 % | 127 (`7f`) | 74 (`4a`) | 50 (`32`) |
 
-Konstante Kräfte unter 2 % ignoriert der Treiber (`FFB_DEADBAND`). Der Spieldämpfer rechnet wie die Feder. Bei aktiven Aktuatoren und `BASE_DAMPER=35` ersetzt der Grunddämpfer das gesamte Dämpferspezifikations-Tupel, wenn kein Dämpfer gewählt wurde oder mindestens einer der beiden Koeffizienten numerisch kleiner als 35 ist. Kräfte werden hier nicht addiert; auch Sättigungsgrenzen können sich unterscheiden.
+Der erweiterte Treiber ignoriert konstante Kräfte unter 2 % und skaliert oberhalb der Totzone mit `FFB_MIN_LEVEL=20`. Bei `BASE_DAMPER=35` müssen Koeffizient und Sättigung je Seite mindestens 35 erreichen. Erfüllt nur eine Seite diese Bedingung, wird sie nur bei Mittelpunkt und Totzone null mit der Grunddämpfung kombiniert. Andernfalls gilt allein die Grunddämpfung. Erfüllen beide Seiten die Bedingung, übernimmt der Treiber Mittelpunkt und Totzone des Spiels. Siehe [Aktualisierungsintervalle und LFS-Ergebnisse](EXPERIMENTAL_CONDITION_UPDATES.md).
 
 ## Effektverwaltung und Zeitverhalten
 
@@ -321,13 +321,13 @@ py -m unittest -v test_wingman_driver_plus test_wingman_monitor
 
 Monitor und Hardwaretest nicht gleichzeitig mit dem laufenden Treiber starten. Der Monitor sendet keine I-Force-FFB-Befehle, richtet aber die USB-Konfiguration ein. Er zeigt alle geänderten Bytes und eine als Linux-Interpretation gekennzeichnete Statusdekodierung. `--all` zeigt auch identische Pakete. Im laufenden Treiber zeigt `DEBUG_FFB = True` die OUT-Befehle und geänderte eingehende Statuspakete (für Diagnose, nicht als Bestätigung oder Regelgröße). Debug-Ausgaben können das Timing beeinflussen.
 
-Die 43 Offline-Tests (frühere 37 unter Windows bestanden; erweiterte Suite lokal mit simulierten Geräten bestanden) prüfen die Effektzustände, Gain, Pause, Ablauf, Wiederanlauf, Fehlerbehandlung und Statusmeldungsfilter ohne physische USB-Geräte. Der Hardwaretest kann das Lenkrad bewegen. Kein automatischer Regelkreis auf Basis der Statusmeldungen; die beobachteten START-/STOP-Meldungen bestätigen die diagnostische Dekodierung, aber weder einen Regelkreis noch garantierte Befehlsquittierungen.
+Die 64 Offline-Tests (frühere 37 unter Windows bestanden; erweiterte Suite lokal mit simulierten Geräten bestanden) prüfen die Effektzustände, Gain, Pause, Ablauf, Wiederanlauf, Fehlerbehandlung und Statusmeldungsfilter ohne physische USB-Geräte. Der Hardwaretest kann das Lenkrad bewegen. Kein automatischer Regelkreis auf Basis der Statusmeldungen; die beobachteten START-/STOP-Meldungen bestätigen die diagnostische Dekodierung, aber weder einen Regelkreis noch garantierte Befehlsquittierungen.
 
 ## Noch offen
 
 - Dreieck und beide Sägezahnformen erzeugten in Tests 14–16 eine spürbare Reaktion; keine messtechnische Bestätigung der Wellenform.
 - Byte 5 im Eingabepaket, die genaue Bedeutung aller Statusflags und Statusadressen sowie die allgemeine Zuverlässigkeit der Playback-Meldungen über den belegten Test mit Platz 1 hinaus bleiben zu prüfen.
-- Federupdates mit reinen Parametern, STOP/PLAY und vollständigem Upload wurden in Tests 17–19 verglichen. Reine Parameteränderung erhöhte den Widerstand, jedoch mit einem kurzzeitigen Lenkloch. Eine unterbrechungsfreie Aktualisierung ist nicht belegt; die Strategie im Spielbetrieb bleibt unverändert. Siehe [Folgetestbericht](test-results/2026-12-24_E-UA2-followup.md).
+- Federupdates mit reinen Parametern, STOP/PLAY und vollständigem Upload wurden in Tests 17–19 verglichen. Reine Parameteränderung erhöhte den Widerstand, jedoch mit einem kurzzeitigen Lenkloch. Eine unterbrechungsfreie Aktualisierung ist nicht belegt. Siehe [Folgetestbericht](test-results/2026-12-24_E-UA2-followup.md).
 - Die Codes gelten für das Modell mit USB-ID 046D:C291. Andere Lenkräder sind nicht geprüft.
 - Keine Unterstützung für Rampe, Trägheit, Reibung, vom Spiel gesetzte Hüllkurven und Startverzögerungen; keine vollständige DirectInput-FFB-Emulation.
 - Tatsächliche Updatefrequenz, Kräfte/Drehmoment und Timing am Gerät sind nicht vermessen.
