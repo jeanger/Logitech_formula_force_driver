@@ -1,6 +1,6 @@
 # Logitech WingMan Formula Force – Windows 10/11 driver (via vJoy)
 
-> **Experimental branch / Testbranch** — [Live for Speed results and limits / LFS-Ergebnisse und Grenzen](docs/EXPERIMENTAL_CONDITION_UPDATES.md). On one E-UA2, reducing `FFB_MIN_LEVEL` from 35 to 20 improved straight-line tracking. Dynamic spring/damper changes remain unverified in-game. / Mit 20 statt 35 hielt das getestete E-UA2 die Spur besser. Dynamische Feder- und Dämpferänderungen bleiben im Spiel zu prüfen. The protocol examples describe the main branch / Die Protokollbeispiele beschreiben den Stand von main.
+> [Live for Speed results and limits / LFS-Ergebnisse und Grenzen](docs/EXPERIMENTAL_CONDITION_UPDATES.md). On one E-UA2, reducing `FFB_MIN_LEVEL` from 35 to 20 improved straight-line tracking. Dynamic spring/damper changes remain unverified in-game. / Mit 20 statt 35 hielt das getestete E-UA2 die Spur besser. Dynamische Feder- und Dämpferänderungen bleiben im Spiel zu prüfen.
 
 Gets the original **Logitech WingMan Formula Force** USB wheel (USB ID `046D:C291`) working on 64-bit Windows 10/11 – steering, pedals, buttons **and force feedback** – where Logitech's old XP-era drivers no longer install.
 
@@ -89,7 +89,7 @@ If you downloaded only `wingman_driver_plus.py`, open PowerShell in its folder a
 
 Leave the window open while playing. **Ctrl+C** stops the driver. During shutdown the driver attempts to disable force feedback, stop its effects and set built-in centring to zero. If force persists after a USB error, disconnect the wheel’s power supply.
 
-Start the driver **before** the game where possible. (It also copes with being restarted while a game is running.)
+Start the driver **before** the game where possible. After a mid-game restart, the extended driver normally waits for the game to start the effect again.
 
 To check it's working, run `joy.cpl` – a **vJoy Device** should move with the wheel, pedals and buttons.
 
@@ -114,7 +114,7 @@ At the top of `wingman_driver.py`:
 
 Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), spring and damper effects from games. Effects with a fixed duration also end on their own.
 
-> Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Triangle and both sawtooth variants also produced tactile responses in tests 14–16; exact waveforms were not measured. The spring update can cause a brief soft spot; the runtime strategy has not changed.
+> Confirmed on a real wheel with the guided test: sine and square vibration, spring, damper, vibration combined with a constant force, and changing the strength of a running vibration or spring (the wheel ignores new vibration values until the effect is restarted, so the driver restarts it). A first test in a game (vJoy 2.2.2.0) also worked. Triangle and both sawtooth variants also produced tactile responses in tests 14–16; exact waveforms were not measured. The spring update can cause a brief soft spot; the extended driver now limits update frequency.
 
 1. For the optional guided test, close the game and any running driver, then run `py wingman_driver_plus.py test`. **The wheel can move on its own - hold it lightly.** Results are saved to `wingman_effekte_ergebnis.txt`. (Prompts are in German.)
 2. In *Configure vJoy*, also tick the Sine, Square, Triangle, Sawtooth, Spring and Damper effects for device 1.
@@ -133,12 +133,13 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 | `VJOY_DEVICE` | `1` | vJoy device number to feed |
 | `PEDAL_MODE` | `"separate"` | `"separate"` = accelerator on Y, brake on Z; `"combined"` = both on Y |
 | `CENTRING_STRENGTH` | `30` | wheel's own centring spring while actuators are active, 0-127 (0 = off). Higher = firmer centre |
+| `CONDITION_CHANGE_SECONDS` | `0.5` | Minimum interval for significant spring/damper parameter changes in seconds. Small changes may wait about 5 s. Set to 0 to disable this throttle. |
 | `BASE_DAMPER` | `35` | base damping while actuators are active, 0-100 (0 = off). Higher = less swinging around the centre, but heavier steering |
 | `SPRING_STRENGTH` | `0.5` | strength of spring effects from the game, 0.0-1.0 |
 | `DAMPER_STRENGTH` | `0.5` | strength of damper effects from the game, 0.0-1.0 |
 | `VIBRATION_STRENGTH` | `0.5` | strength of vibration effects from the game, 0.0-1.0 |
 | `VIBRATION_MIN_LEVEL` | `20` | weakest vibration sent to the wheel, 0-127 |
-| `FFB_MIN_LEVEL` | `20` | Constant-force scaling floor for this branch (LFS trial) |
+| `FFB_MIN_LEVEL` | `20` | Constant-force scaling floor for the extended driver (LFS trial) |
 | `FFB_DEADBAND` | `0.02` | constant forces below this share are ignored (`0.02` = 2%) |
 | `INVERT_FFB` | `False` | set `True` if constant forces push the wrong way (does not affect the spring) |
 | `RESPECT_DURATION` | `True` | end effects after the duration set by the game |
@@ -191,7 +192,7 @@ The packet formats of the new effects follow the Linux kernel's `iforce` driver 
 
 Beim Beenden mit **Strg+C** versucht der Treiber, das Force Feedback abzuschalten, seine Effekte zu stoppen und die Zentrierung auf null zu setzen. Bleibt nach einem USB-Fehler Kraft am Lenkrad, trenne dessen Stromversorgung.
 
-Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und beide Sägezahnvarianten haben am echten E-UA2 spürbar reagiert; die exakten Wellenformen wurden nicht vermessen. Federänderungen können kurzzeitig ein Lenkloch verursachen; die Strategie im Spielbetrieb bleibt unverändert. Alle 20 Hardwaretests wurden durchgeführt, siehe [Testberichte](docs/test-results/2026-12-24_E-UA2-followup.md). Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
+Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn), Feder- und Dämpfereffekte aus Spielen und eine einstellbare Grunddämpfung. Dreieck und beide Sägezahnvarianten haben am echten E-UA2 spürbar reagiert; die exakten Wellenformen wurden nicht vermessen. Federänderungen können kurzzeitig ein Lenkloch verursachen; der erweiterte Treiber begrenzt jetzt die Aktualisierungsrate. Alle 20 Hardwaretests wurden durchgeführt, siehe [Testberichte](docs/test-results/2026-12-24_E-UA2-followup.md). Reibung, Trägheit, Rampen und vom Spiel vorgegebene Hüllkurven werden nicht unterstützt.
 
 1. Für den optionalen Hardwaretest zuerst Spiel und laufenden Treiber beenden. Dann `py wingman_driver_plus.py test` ausführen (Auswahl zum Beispiel mit `test 4 9-13` oder `test 14-20`). **Das Lenkrad kann sich von selbst bewegen - locker festhalten.**
 2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
@@ -208,12 +209,13 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 | `VJOY_DEVICE` | `1` | Nummer des vJoy-Geräts |
 | `PEDAL_MODE` | `"separate"` | `"separate"` = Gas auf Y, Bremse auf Z; `"combined"` = beide auf Y |
 | `CENTRING_STRENGTH` | `30` | eigene Zentrierfeder bei aktiven Aktuatoren, 0-127 (0 = aus). Höher = festere Mitte |
+| `CONDITION_CHANGE_SECONDS` | `0.5` | Mindestabstand in Sekunden für größere Feder-/Dämpferänderungen. Kleine Änderungen können rund 5 s warten. 0 deaktiviert diese Begrenzung. |
 | `BASE_DAMPER` | `35` | Grunddämpfung bei aktiven Aktuatoren, 0-100 (0 = aus). Höher = weniger Pendeln um die Mitte, aber zähere Lenkung |
 | `SPRING_STRENGTH` | `0.5` | Stärke der Federeffekte aus dem Spiel, 0.0-1.0 |
 | `DAMPER_STRENGTH` | `0.5` | Stärke der Dämpfereffekte aus dem Spiel, 0.0-1.0 |
 | `VIBRATION_STRENGTH` | `0.5` | Stärke der Vibrationen aus dem Spiel, 0.0-1.0 |
 | `VIBRATION_MIN_LEVEL` | `20` | schwächste Vibration, die ans Lenkrad geht, 0-127 |
-| `FFB_MIN_LEVEL` | `20` | Unterer Skalierungswert für konstante Kräfte im Testbranch (LFS) |
+| `FFB_MIN_LEVEL` | `20` | Unterer Skalierungswert für konstante Kräfte im erweiterten Treiber (LFS) |
 | `FFB_DEADBAND` | `0.02` | konstante Kräfte unter diesem Anteil werden ignoriert (`0.02` = 2 %) |
 | `INVERT_FFB` | `False` | auf `True` setzen, wenn konstante Kräfte in die falsche Richtung drücken (gilt nicht für die Feder) |
 | `RESPECT_DURATION` | `True` | Effekte nach der vom Spiel gesetzten Dauer beenden |
