@@ -1,6 +1,6 @@
 # WingMan Formula Force: architecture and I-Force protocol
 
-[Deutsche Version](IFORCE_PROTOCOL_DE.md) · Updated 2026-12-24
+[Deutsche Version](IFORCE_PROTOCOL_DE.md) · Updated 2026-12-26
 
 Technical reference for the Logitech WingMan Formula Force (E-UA2, USB ID `046D:C291`) and `wingman_driver_plus.py`. Not the Formula Force GP.
 
@@ -287,11 +287,11 @@ With default settings, full effect and device gain, full X direction and one gam
 
 | Game force | Constant | Vibration | Spring |
 | --- | --- | --- | --- |
-| 25% | 58 (`3a`) | 33 (`21`) | 12 (`0c`) |
-| 50% | 81 (`51`) | 47 (`2f`) | 25 (`19`) |
+| 25% | 47 (`2f`) | 33 (`21`) | 12 (`0c`) |
+| 50% | 74 (`4a`) | 47 (`2f`) | 25 (`19`) |
 | 100% | 127 (`7f`) | 74 (`4a`) | 50 (`32`) |
 
-Constant forces below 2% are ignored (`FFB_DEADBAND`). Game damping uses the same conversion as spring. With active actuators and `BASE_DAMPER=35`, the base damper replaces the **entire** selected damper specification if none was selected or either coefficient is numerically below 35. They are not added; saturation limits can differ.
+The extended driver ignores constant forces below 2% and uses `FFB_MIN_LEVEL=20` above the deadband. With `BASE_DAMPER=35`, each side must reach 35 in both coefficient and saturation to retain its game values. If only one side qualifies, it can be combined with base damping only when centre and deadband are zero. Otherwise the driver uses base damping alone. If both sides qualify, the game’s centre and deadband apply. See [update timing and LFS results](EXPERIMENTAL_CONDITION_UPDATES.md).
 
 ## Effect lifecycle and timing
 
@@ -319,13 +319,13 @@ py -m unittest -v test_wingman_driver_plus test_wingman_monitor
 
 Do not run the monitor/hardware test alongside the driver. The monitor sends no I-Force FFB commands but sets the USB configuration. It displays changed bytes and a status decode explicitly labelled as Linux interpretation. `--all` also prints duplicates. While the driver runs, `DEBUG_FFB = True` prints outgoing commands and changed incoming status packets, for diagnostics only, not as acknowledgements or feedback control. Debug printing may affect timing.
 
-The 43 offline tests (37 previously passed on Windows; expanded suite passed locally with mocks) exercise effect lifecycle, gain, pause, expiry, restart, error handling and status filtering without physical USB devices. The hardware test can move the wheel. There is deliberately no closed-loop control based on status packets; the follow-up START/STOP observations support diagnostic decoding only, not a closed feedback loop or guaranteed acknowledgements.
+The 64 offline tests (37 previously passed on Windows; expanded suite passed locally with mocks) exercise effect lifecycle, gain, pause, expiry, restart, error handling and status filtering without physical USB devices. The hardware test can move the wheel. There is deliberately no closed-loop control based on status packets; the follow-up START/STOP observations support diagnostic decoding only, not a closed feedback loop or guaranteed acknowledgements.
 
 ## Open issues
 
 - Triangle and both sawtooth codes produced tactile responses in tests 14–16; no instrumented waveform verification.
 - Input byte 5, the precise meaning of all status flags and addresses, and general reliability of playback status beyond the demonstrated slot-1 test remain open.
-- Spring parameter-only, stop/play and full-upload updates were compared in tests 17–19. The parameter-only change increased resistance but had a brief reported gap. A gap-free update has not been established; runtime policy is unchanged. See the [follow-up report](test-results/2026-12-24_E-UA2-followup.md).
+- Spring parameter-only, stop/play and full-upload updates were compared in tests 17–19. The parameter-only change increased resistance but had a brief reported gap. A gap-free update has not been established. See the [follow-up report](test-results/2026-12-24_E-UA2-followup.md).
 - Codes target USB ID 046D:C291; other wheels have not been tested.
 - Ramp, inertia, friction, game-defined envelopes and start delays are not supported; this is not complete DirectInput FFB emulation.
 - Actual update rate, torque and hardware timing have not been measured.
