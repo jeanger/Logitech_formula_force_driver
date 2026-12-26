@@ -1,6 +1,6 @@
 # Logitech WingMan Formula Force – Windows 10/11 driver (via vJoy)
 
-> **Experimental branch / Experimenteller Testbranch (2026-12-25).** This branch contains the second reviewed spring/damper patch. Its 64 offline tests passed locally; new runtime behaviour is untested on the actual wheel. The main README below describes the baseline. For changes, test instructions and limitations see [experimental condition updates (EN/DE)](docs/EXPERIMENTAL_CONDITION_UPDATES.md). / Der neue Stand ist noch nicht am echten Lenkrad geprüft. Die nachfolgende README beschreibt den Ausgangsstand. Änderungen und Anleitung stehen im verlinkten Dokument.
+> **Experimental branch / Testbranch** — [Live for Speed results and limits / LFS-Ergebnisse und Grenzen](docs/EXPERIMENTAL_CONDITION_UPDATES.md). On one E-UA2, reducing `FFB_MIN_LEVEL` from 35 to 20 improved straight-line tracking. Dynamic spring/damper changes remain unverified in-game. / Mit 20 statt 35 hielt das getestete E-UA2 die Spur besser. Dynamische Feder- und Dämpferänderungen bleiben im Spiel zu prüfen. The protocol examples describe the main branch / Die Protokollbeispiele beschreiben den Stand von main.
 
 Gets the original **Logitech WingMan Formula Force** USB wheel (USB ID `046D:C291`) working on 64-bit Windows 10/11 – steering, pedals, buttons **and force feedback** – where Logitech's old XP-era drivers no longer install.
 
@@ -122,7 +122,7 @@ Same as `wingman_driver.py`, plus vibration (sine, square, triangle, sawtooth), 
 
 Friction, inertia, ramp and game-defined envelopes are not supported.
 
-This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (43 offline tests passed locally; the earlier 37 also passed on Windows).
+This version needs exactly `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. After repeated USB output errors it switches force feedback off; steering and pedals keep working as long as USB input remains available. If USB input fails repeatedly (e.g. the wheel is unplugged), the driver exits. Offline tests (no wheel needed): `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (64 offline tests passed locally; the earlier 37 also passed on Windows).
 
 ### Settings of the extended version
 
@@ -138,7 +138,7 @@ At the top of `wingman_driver_plus.py`. Save the file and restart the driver aft
 | `DAMPER_STRENGTH` | `0.5` | strength of damper effects from the game, 0.0-1.0 |
 | `VIBRATION_STRENGTH` | `0.5` | strength of vibration effects from the game, 0.0-1.0 |
 | `VIBRATION_MIN_LEVEL` | `20` | weakest vibration sent to the wheel, 0-127 |
-| `FFB_MIN_LEVEL` | `35` | weakest constant push; game forces are scaled from here up to 127 |
+| `FFB_MIN_LEVEL` | `20` | Constant-force scaling floor for this branch (LFS trial) |
 | `FFB_DEADBAND` | `0.02` | constant forces below this share are ignored (`0.02` = 2%) |
 | `INVERT_FFB` | `False` | set `True` if constant forces push the wrong way (does not affect the spring) |
 | `RESPECT_DURATION` | `True` | end effects after the duration set by the game |
@@ -197,7 +197,7 @@ Wie `wingman_driver.py`, dazu Vibrationen (Sinus, Rechteck, Dreieck, Sägezahn),
 2. In *Configure vJoy* bei Gerät 1 zusätzlich zu Constant auch Square, Sine, Triangle, Sawtooth Up, Sawtooth Down, Spring und Damper ankreuzen. Ein Bild der fertigen Einstellungen steht oben unter [Install vJoy](#2-install-vjoy).
 3. `py wingman_driver_plus.py` vor dem Spiel starten.
 
-Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Ausgabefehlern schaltet sie das Force Feedback ab; Lenkung und Pedale funktionieren weiter, solange die USB-Eingabe verfügbar bleibt. Bei wiederholten Lesefehlern (z. B. abgezogenem Lenkrad) endet der Treiber. Tests ohne Lenkrad: `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (43 Offline-Tests lokal bestanden; die früheren 37 auch unter Windows).
+Diese Version braucht genau `pyvjoyffb` 0.4: `py -m pip install pyvjoyffb==0.4`. Nach mehreren USB-Ausgabefehlern schaltet sie das Force Feedback ab; Lenkung und Pedale funktionieren weiter, solange die USB-Eingabe verfügbar bleibt. Bei wiederholten Lesefehlern (z. B. abgezogenem Lenkrad) endet der Treiber. Tests ohne Lenkrad: `py -m unittest -v test_wingman_driver_plus test_wingman_monitor` (64 Offline-Tests lokal bestanden; die früheren 37 auch unter Windows).
 
 ### Einstellungen
 
@@ -213,7 +213,7 @@ Sie stehen oben in `wingman_driver_plus.py`. Nach einer Änderung die Datei spei
 | `DAMPER_STRENGTH` | `0.5` | Stärke der Dämpfereffekte aus dem Spiel, 0.0-1.0 |
 | `VIBRATION_STRENGTH` | `0.5` | Stärke der Vibrationen aus dem Spiel, 0.0-1.0 |
 | `VIBRATION_MIN_LEVEL` | `20` | schwächste Vibration, die ans Lenkrad geht, 0-127 |
-| `FFB_MIN_LEVEL` | `35` | schwächster konstanter Druck; Kräfte aus dem Spiel werden von hier bis 127 skaliert |
+| `FFB_MIN_LEVEL` | `20` | Unterer Skalierungswert für konstante Kräfte im Testbranch (LFS) |
 | `FFB_DEADBAND` | `0.02` | konstante Kräfte unter diesem Anteil werden ignoriert (`0.02` = 2 %) |
 | `INVERT_FFB` | `False` | auf `True` setzen, wenn konstante Kräfte in die falsche Richtung drücken (gilt nicht für die Feder) |
 | `RESPECT_DURATION` | `True` | Effekte nach der vom Spiel gesetzten Dauer beenden |
